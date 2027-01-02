@@ -22,8 +22,8 @@
   },
   "type": "module",
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "@angular/core": "^22.3.3",
     "@angular/platform-browser": "^22.3.3",
     "ngxtension": "^7.0.1",

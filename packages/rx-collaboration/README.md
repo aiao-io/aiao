@@ -221,8 +221,10 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
   1. 带着这个目录升级一次。要留的订单先备份，下一步之后找不回来；
   2. 照里面 `migrations.json` 各条的 `rollback`，从最后一份往前撤销。语句删掉商城的表，连同它们在日志登记表、`public.rx_change` 与 `public.rx_change_history` 里的行；工作台里的商品记录不动。语句要执行全：漏了后两张表，订单的内容还在里面，下一步的核对也会把它们报成 `seed rows`，以非零退出；
   3. 紧接着不带目录安装一次，以后都不带。
-- 宿主模式的库从来没有商城，照常升级。
-- 库里的 `admin_private.catalog_item_ids` 是旧包建的，记着哪个商品标识归哪个工作台，没有商品的内容。装着商城时在用；宿主模式的库里没装过商城，它是空的；撤掉商城之后，原来的认领还在里面，以后再装商城照旧按它判定，不要删。新包不再建它，也不删，安装核对不看它。
+- 宿主模式的库从来没有商城，上面几步都不用做，也不要给 `ADMIN_INSTALL_APPLICATION`：应用目录只用在独占的库上，宿主模式给了它，动库之前就报错。这一版的平台 SQL 比 0.0.33 的新，宿主先照[升级平台 SQL](#升级平台-sql)升级，再装新包。
+- 库里的 `admin_private.catalog_item_ids` 是旧包建的，记着哪个商品标识归哪个工作台，没有商品的内容。只有商城的触发器读写它。新包不再建它，也不删，安装核对不看它。能不能删，看是哪种库：
+  - 独占的库不要删。装着商城时在用；撤掉商城之后，原来的认领还在里面，以后再装商城照旧按它判定。
+  - 宿主模式的库可以留着，也可以在宿主自己的迁移里删：`DROP TABLE IF EXISTS admin_private.catalog_item_ids;`。那里没装过商城的触发器，它一直是空的，没有东西依赖它。以后再装 0.0.33 或更早的包，会重新建一张空的。
 - `exampleMigrations` 还在，固定是空清单，按它筛迁移的写法照样能用；下一个版本删掉。
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
@@ -289,7 +291,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 程序里对应 `installAdmin(connection, { mode: 'host' })` 与 `verifyInstallSet(connection, { mode: 'host' })`。与默认方式的不同：
 
-- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级。没装齐就停止；是旧版也停止，并按次序写出要执行哪几份，见[升级平台 SQL](#升级平台-sql)。安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。01 会放开宿主自己的表，跑它之前先看[先记下自己的授权](#先记下自己的授权)。
+- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级。没装齐就停止；是旧版也停止，并按次序写出要执行哪几份。首次安装和以后的升级都写进宿主自己的迁移，不要照着报错逐个手工执行，见[升级平台 SQL](#升级平台-sql)。安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。01 会放开宿主自己的表，跑它之前先看[先记下自己的授权](#先记下自己的授权)。
 - 首次安装时，`public` 里已有协作包要用的名字（例如宿主自己的 `admin_notifications`）就停止并列出它们，库里没有任何变化。改名或挪开之后再装。
 - 只装 `rx_team` SQL 与协作包的迁移，应用自己的迁移由宿主自己执行。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本；自己装过 `rx_team` SQL 的，再看[已经在用 `rx_team` 的库](#已经在用-rx_team-的库)。
 - 宿主自己的视图、函数与策略不受管：名字以 `admin_` 开头的视图照旧能写，直接读 `rx_team` 或成员表的函数不挡安装，放在 `admin_private` 里的函数也一样。不要用协作包已有的函数名建自己的函数，参数不同也不行：核对按名字认，会把它当成协作包的而停下安装。自己的表不要放进 `admin_private`：每次安装都会收回访客与登录账号在这个模式全部表上的权限。
@@ -297,6 +299,15 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 - 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
 
 顺序是：平台 SQL → 这里的安装 → 宿主自己的 SQL。安装可以重复执行；宿主重放平台的 04 会把 `rx_caller_grants()` 换回平台默认，重放 `rx_team` 的 03 会去掉平台那个邀请预览的准入，所以每次升级平台 SQL 之后都要再装一次。
+
+**调用安装之前，宿主自己先核对是不是那个库。** 安装只认得平台 SQL、协作包自己的对象和重名，不知道宿主该有哪些表。连错了库，那个库的平台 SQL 又恰好是这一版，整套协作包会照样装进去，核对也通过。所以在宿主的部署脚本里先查一张自己的表，挑安装之前就该有的。新库第一次部署时，这张表要建在安装之前的迁移里；用到协作包对象的迁移仍排在安装之后：
+
+```ts
+const { rows } = await connection.query("SELECT to_regclass('my_app.documents') IS NOT NULL AS found");
+if (!rows[0].found)
+  throw new Error('库里没有 my_app.documents：检查连接地址，或者先执行应用里排在安装之前的迁移（含平台 SQL）');
+await installAdmin(connection, { mode: 'host' });
+```
 
 有人在用时重装，个别请求会多等一会儿或报一次错。`rx_team` SQL 与产品迁移逐个文件执行，某个文件被数据库当成死锁退掉时，安装只把那一个再执行一遍，输出里有一行 `<文件名>: deadlock with other sessions`；连着十遍都这样才报 `deadlock detected` 停下，再装一次就接着装完。
 
@@ -418,7 +429,12 @@ RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-
 
 #### 升级平台 SQL
 
-宿主的平台日志 SQL 比包里的旧，安装就停下来，先由宿主自己升级。用包里 `docker/sql` 的脚本，按次序放进同一个事务，事务开头写 `SET LOCAL statement_timeout = 0;`：
+宿主的平台日志 SQL 比包里的旧，安装就停下来（`host-platform-outdated`），什么都没改。报错按次序列出要执行的脚本，那是给宿主写迁移用的，不要在库上逐个手工执行：
+
+- 每一份单独执行就各自生效，中途有一段用的是平台默认的函数，成员读不到工作台；
+- 手工执行的，宿主的迁移记录里没有，别的环境与以后重建的库会漏掉。
+
+宿主的迁移有编号的，新加一个编号，不要改已经执行过的那一份。内容用包里 `docker/sql` 的脚本，按次序放进同一个事务，事务开头写 `SET LOCAL statement_timeout = 0;`（脚本自己不开事务）：
 
 1. `production/rx-sync-access-upgrade.sql`、`02-rx-sync-functions.sql`、`04-rx-utils-functions.sql`；
 2. 这几份把 `rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 换回平台默认，照升级之前的定义重建（事先用 `pg_get_functiondef()` 记下）。装过协作包的，`rx_caller_grants()` 是协作包的版本，一样要重建。自己也有登记了日志的表的，再执行 `@aiao/supabase-sql` 的 `entityTablesSql()` 照实体生成的补齐脚本；
@@ -426,6 +442,13 @@ RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-
 4. `production/rx-change-grants.sql`。
 
 之后再装一次协作包。更多说明在仓库的 `website/docs/adapters/supabase.md`「从旧版本升级」。
+
+**平台 SQL 升级了、新包还没装上时**，先看第 2 步做了没有：
+
+- 在同一个事务里把 `rx_caller_grants()` 放回去了：成员照常读写，旧包与新包的核对都通过。
+- 漏了：库里是平台默认的那一个，它不认协作包的作用域，成员读不到工作台。旧包与新包的 `--verify-install` 都报 `rx_caller_grants() is not the product migration version`。协作包自己的命令服务启动时不核对库，照样起得来；宿主在启动之前自己核对函数或安装的，服务就起不来，退回旧版也一样。
+
+漏了又想只退应用的，先让新包的安装通过，授权函数就换回来了，再退应用。0.0.33 的命令服务在新包装好的库上起得来，推送与合并也照常。
 
 这个事务当成停机来安排：从第一份脚本起，`public` 里的表都锁着，宿主自己的也在内，事务结束之前读和写都在等，Supabase 上登录也在等，旧日志每一万条大约三四秒。有人一直占着表，等满一分钟就停下来，什么都没改：让那个会话结束，再执行一遍。
 
@@ -931,7 +954,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 - PostgREST 的 `max-rows` 不得小于 500（Supabase 默认 1000）：读取按 500 行一页，不足一页即认为读完。
 - 读取全部不加锁、不写库：投影与读取函数都是 STABLE 的只读查询。PostgREST 或 Realtime 暂不可用时，已解锁的分支照常本地编辑与排队，推送在读取失败时停止并提示，不伪报成功；恢复后按修订号补齐。
 
-Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）、`GET /catalog/manifest` 与 `GET /catalog/snapshot`（公开目录的版本清单与共享快照，根 US-248）与 `POST /workspaces/:teamId/:appId/commands`（Admin 专属命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。同一个地址的 `/teams/:teamId/apps/:appId` 之下是平台的命令入口（ADMIN-US-290 阶段 E2）：推送是 `commits`，变更请求的命令在 `pulls` 之下，主干保护是 `workbench/policy`，回执是 `receipts/commits/:operationId` 与 `receipts/pulls/:operationId`。两侧由 `server/composite-handler.ts` 按路径分发。常设扩展只收带 Admin 信息（`meta.admin`）的命令：缺了它的请求，以及 Admin 没有的平台命令（单独改标题、改状态与改指来源的 `edit`、`draft`、`close`、`reopen`、`retarget`）一律被拒绝。
+Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）、`GET /catalog/manifest` 与 `GET /catalog/snapshot`（公开目录的版本清单与共享快照，根 US-248；Admin 模板已经改用自己的商城服务，这两个之后会删掉，`catalog: false` 照常能写）与 `POST /workspaces/:teamId/:appId/commands`（Admin 专属命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。同一个地址的 `/teams/:teamId/apps/:appId` 之下是平台的命令入口（ADMIN-US-290 阶段 E2）：推送是 `commits`，变更请求的命令在 `pulls` 之下，主干保护是 `workbench/policy`，回执是 `receipts/commits/:operationId` 与 `receipts/pulls/:operationId`。两侧由 `server/composite-handler.ts` 按路径分发。常设扩展只收带 Admin 信息（`meta.admin`）的命令：缺了它的请求，以及 Admin 没有的平台命令（单独改标题、改状态与改指来源的 `edit`、`draft`、`close`、`reopen`、`retarget`）一律被拒绝。
 
 ### 健康检查与错误监控
 
@@ -1172,7 +1195,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 | `./testing/stack`      | 命令 `rx-admin-collaboration-e2e` 的脚本，见[在一次性栈上跑全栈用例](#在一次性栈上跑全栈用例)                                                    | `playwright.config.ts` 里取它的路径，不载入；要 Docker | `@playwright/test`                               |
 
 - **不是稳定接口。** 换一个包就可能不兼容；不兼容的改动写进「装进别的仓库」里的升级表。
-- **不会进应用。** 正式入口或命令引用到测试助手、夹具，打包就停下，并写明是哪个入口、经过哪些文件。应用的 Tailwind 也不扫描它们（`@source not`，要 Tailwind 4.1 以上）。
+- **不会进应用。** `dist/` 里的 `*.testing.js`、`*-fixture.js` 与 `testing.js` 是测试支持文件，不是运行代码：只有上面这几个入口与命令载入它们，命令服务、安装命令和界面的入口都不载入。查包的内容时按这个认，也不要按路径直接引用。正式入口或命令引用到测试助手、夹具，打包就停下，并写明是哪个入口、经过哪些文件。应用的 Tailwind 也不扫描它们（`@source not`，要 Tailwind 4.1 以上）。
 - **可选 peer 不限版本。** npm 与严格核对的 pnpm 拿可选 peer 的范围去比应用装着的那一份，不管它用不用测试入口，所以协作包不写范围，版本不合时安装不会提醒。`./testing/source` 要 TypeScript 5 或 6：7 的包根不再带编译器接口，载入不报错，调用才失败。`vitest` 另有限制：平台包（如 `@aiao/rx`）把自己的可选 peer `vitest` 钉在一个版本上，应用装着别的版本时仍会报冲突，那是和平台包的。
 - **用例清单。** 包里没有用例。应用的文档拿这两个包的用例作证据时，用这份清单核对它们还在不在：按包名列着 Nx 项目与 `project.json` 里写明的目标，每份用例文件分会运行的（`cases`）与静态就能判定不会运行的（`excluded`）。打包时从源码生成（`scripts/case-list.mjs`），所以只改用例标题也会得到新的包版本；用例改名、删掉或停用之后，引用它的应用在换包时查得出来。
 - **与应用用同一份模块。** `installSyncWorkbench()` 这类助手改的是应用正在读的状态，所以放在同一个包里，不另外打一个。
@@ -1210,7 +1233,22 @@ export default {
 };
 ```
 
-应用有自己的迁移与夹具时，另给应用目录 `application` 与夹具模块 `fixtures`；完整的形状见包里 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。应用自己的服务还不能由它起。
+应用有自己的迁移与夹具时，另给应用目录 `application` 与夹具模块 `fixtures`；完整的形状见包里 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。
+
+应用有自己的服务时登记在 `services`，它和协作服务一起起，运行模式也跟着 `ADMIN_E2E_COMMANDS`：
+
+```js
+services: [
+  {
+    name: 'my-service', // Edge Function 的函数名
+    prefix: '/my-api', // 每个产物所在的源上的地址前缀，转发时去掉
+    server: env => createMyServer(env), // Node 模式：交回还没有监听的 http.Server
+    functions: path.join(directory, 'supabase/functions') // Edge 模式：函数目录，构建好之后再起
+  }
+];
+```
+
+服务只拿到 `SUPABASE_URL`、`SUPABASE_ANON_KEY` 与 `ADMIN_ALLOWED_ORIGINS`，拿不到数据库口令与签名密钥；Edge 模式下每个服务单独一个容器。
 
 Playwright 的配置用到 `import.meta`，项目的 `package.json` 要写 `"type": "module"`：
 
@@ -1264,6 +1302,8 @@ NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 `test` 先扫一遍密钥（`rx-collaboration:secrets-check`）：本包与 `apps/rx-collaboration-e2e` 里被 git 跟踪的文件，只要有服务端角色的 JWT、`sb_secret_` 密钥、带口令的数据库连接串或私钥，就失败并写明文件与行号。用例要用假密钥时在运行时拼出来，不写成整段字面量。
 
 `sql-templates-parity` 核对生成的迁移与原来手写的装出来是不是同一个库，起两个临时容器。手写的原文只在标签 `v0.0.30` 里，所以要带 `--base v0.0.30`，本地没有这个标签时先 `git fetch --tags`；不带会找不到文件。
+
+`test-integration` 里旧版装的库怎么升级分两份。不带商城的（`released-upgrade`）从发布标签 `v0.0.31`、`v0.0.33` 取旧版的安装文件，本地没有标签时跳过并写明原因，CI 上没有就失败。带商城的（`install-upgrade`、`shop-upgrade`）用 `tests/fixtures/shop-releases/` 里存下来的，不要标签；每个文件取自哪里与 sha256 写在同目录的 `releases.json`，`node tests/fixtures/shop-releases/build.mjs --check` 拿它们和 git 历史比对。
 
 `e2e-packed` 把协作包打成 tgz、装进仓库外的项目，再用包里的命令跑同一组全栈用例，Node 与 Edge 两种命令入口各一遍（US-345 AC#5）。CI 不跑它，改了随包的栈脚本时手动跑一次。
 

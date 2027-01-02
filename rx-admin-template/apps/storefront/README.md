@@ -13,7 +13,7 @@
 
 ```bash
 pnpm nx dev rx-admin-template                       # 整套开发环境，用户端在 http://127.0.0.1:4210
-pnpm nx serve rx-admin-template-storefront          # 只起用户端（公开配置经 /collaboration-api 代理到 8088）
+pnpm nx serve rx-admin-template-storefront          # 只起用户端（公开配置经 /collaboration-api 代理到 8088，公开目录经 /shop-api 代理到 8089）
 pnpm nx run rx-admin-template-storefront:lint
 pnpm nx run rx-admin-template-storefront:typecheck
 pnpm nx run rx-admin-template-storefront:test
@@ -49,7 +49,7 @@ pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --projec
 
 - **公开配置**从 `/collaboration-api/config` 读取 Supabase 地址与公开密钥，与管理端同源。完成过一次自动更新后，回访时用缓存配置打开本机访客库，查询返回就展示商品或空列表。在线时并行刷新配置，恢复会话后才开放加购。离线时沿用本机配置。
 - 配置刷新确认项目地址变更后，商城切到新项目的访客库和登录会话。升级前的固定库及会话继续归原项目。
-- **公开目录的版本清单与共享快照**（根 US-248）：访客库从 `catalogPath`（默认 `/collaboration-api/catalog`，与公开配置同源）读 `manifest` 与 `snapshot?backend=&version=&limit=`。本机已读到清单的版本就不发请求，第一次打开取这个版本的快照，落后于清单时照常从 Supabase 拉增量。清单让共享缓存（CDN、反向代理）存 30 秒、浏览器每次重新取；同一个版本的快照浏览器长期缓存、共享缓存存 1 小时。两个地址由协作服务以公开密钥读出，与访客自己读到的行与列相同；读不到时这一轮按暂时连不上处理，已有的商品照常显示。离线外壳不接管这两个地址。
+- **公开目录的版本清单与共享快照**（根 US-248）：访客库从 `catalogPath`（默认 `/shop-api/catalog`，商城服务 `packages/shop-server`）读 `manifest` 与 `snapshot?backend=&version=&limit=`。本机已读到清单的版本就不发请求，第一次打开取这个版本的快照，落后于清单时照常从 Supabase 拉增量。清单让共享缓存（CDN、反向代理）存 30 秒、浏览器每次重新取；同一个版本的快照浏览器长期缓存、共享缓存存 1 小时。两个地址由商城服务以公开密钥读出，与访客自己读到的行与列相同；读不到时这一轮按暂时连不上处理，已有的商品照常显示。离线外壳不接管这两个地址。
 - **购物车推送**是条件推送（根 US-247）：远端在本机进度之后没有别的设备的改动时一个请求写完，并带回对账要读的那一段（根 US-044）；有的话先拉下来按编辑时刻取舍再推。
 - **登录会话**：建在平台会话层之上，存储键以 `aiao.storefront.` 开头，与管理端的不同；同一个浏览器里管理端登录管理员、用户端登录普通用户，两边互不顶替。
 - **离线外壳**：自己的 Service Worker（`storefront-sw.js`），注册在用户端所在的目录，缓存前缀 `storefront-shell-v1`。可以单独一个源，也可以与管理端同源、放在子路径下（`--base-href /shop/`）：管理端外壳的 scope 是站点根、导航回退只认工作台的路由、静态资源只认管理端产物的位置，用户端外壳只管自己的目录，两边互不顶替。子路径不能与工作台的路由或管理端产物的目录（`assets`、`sqlite-wasm`、`media`）同名。

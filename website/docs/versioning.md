@@ -30,6 +30,32 @@ npm install --save-exact @aiao/rx
 
 所有 `@aiao/*` 发布包采用 **fixed release group**，同步同一版本号。升级时应整体升级，不混用不同版本。
 
+### 包之间的依赖
+
+核心 `@aiao/rx` 在别的包里一律是 peer，由你的项目安装，全项目只有一份。其余 `@aiao/*` 有的是 peer，有的是普通依赖，装包时自动带上。
+
+**从 `0.1.0` 起，这些依赖都写精确版本。** 例如 `@aiao/rx-plugin-history@0.1.0` 声明的是 `"@aiao/rx": "0.1.0"`（peer）与 `"@aiao/utils": "0.1.0"`（普通依赖）。每个包只认同一版的其他包，没有锁文件的项目也不会新旧混装。更早的版本写的是 `^<版本>`：`^0.0.33` 本来就只放行 `0.0.33`；候选版 `0.1.0-rc.1` 写的是 `^0.1.0-rc.1`，会收下后面的候选版与 `0.1.x`，混用了不一定有提示。
+
+**把用到的 `@aiao/*` 全部写成同一个精确版本，升级时一条命令一起改：**
+
+```bash npm2yarn
+npm install --save-exact @aiao/rx@0.1.0 @aiao/rx-adapter-wa-sqlite@0.1.0 @aiao/rx-plugin-history@0.1.0
+```
+
+要带上 `--save-exact`：不带的话，`package.json` 里存的是 `^0.1.0`，下次安装可能换成别的版本。
+
+核心与插件的版本不同时，包管理器会提示，但不一定停下：
+
+| 包管理器 | 什么时候                       | 结果                                                                                                                                                               |
+| -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| npm      | 第一次安装，或只升级了插件     | 报 `ERESOLVE`，装不上                                                                                                                                              |
+| npm      | 已经装好的项目里，只升级了核心 | 只有一行警告 `ERESOLVE overriding peer dependency`，照样装完。之后运行 `npm ls @aiao/rx` 会标出 `invalid`                                                          |
+| pnpm     | 任何时候                       | 默认只警告 `Issues with peer dependencies found`，照样装完。在 `pnpm-workspace.yaml` 写 `strictPeerDependencies: true` 之后，报 `ERR_PNPM_PEER_DEP_ISSUES`，装不上 |
+
+这是 npm 11、npm 12 与 pnpm 12 的表现。用 pnpm 的，CI 里可以加一步 `pnpm peers check`，版本不一致时以非零状态退出。看到上面任何一种提示，把 `@aiao/*` 全部改成同一个版本。
+
+用 `overrides` 固定过某个 `@aiao/*` 的，升级时一起改，或者删掉：带进来的包现在也是同一个精确版本，不用再固定。
+
 ## 公开 API 的范围
 
 「公开 API」= 各包 `src/index.ts`（及其声明的子路径入口）导出的、未标注 `@internal` 的符号。

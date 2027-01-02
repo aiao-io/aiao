@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-007-public-api-gates
 created: 2026-09-22
-updated: 2026-12-17
+updated: 2027-01-01
 tags: [tooling, dx, llms-txt, agent-skills, package-graph]
 ---
 
@@ -142,7 +142,7 @@ B / C 只依赖 A1 的知识契约，不因 A2 的破坏性发布而停工；但
 迁移口径见[迁移指南](../../../website/docs/migration/v1.md)。
 
 - AC#4：[`validatePeerConventions`](../../../scripts/audit/lib/package-graph-validation.mjs) 拒绝核心进入
-  `dependencies` / `optionalDependencies`、兄弟边偏离 `workspace:^`，以及相对登记发布树删掉 optional 语义。
+  `dependencies` / `optionalDependencies`、兄弟边偏离 `workspace:*`，以及相对登记发布树删掉 optional 语义。
   正反例由 `package-graph.spec.mjs` 固定。
 - AC#7：对 `nx.json` 的 `release.projects` 全集执行 `--skip-nx-cache` 冷 build，包含 Angular / React / Vue 绑定。
 - AC#8：`pnpm nx run @aiao/source:release-consumers` 从解析后的发布根真实 pack，在工作区外用 npm / pnpm 安装，
@@ -220,7 +220,7 @@ SKILL.md 使用纯 YAML 围栏和必需的 `name` / `description`，manifest 的
 - **A1 · TSDoc**：`AiaoRx.use`（区分普通插件 / 贡献仓储 / 带系统贡献三类，保持现有安装与销毁语义）、
   `AiaoRx.connect`（`init()` 时序）、`AiaoRxAdapterLocalBase.transaction` 两个重载（✅ 经 executor 取 repository 读写 / ❌ 回调里 `await entity.save()`），
   并在 `TransactionExecutor` 与 `EntityBase.save` 加交叉提示。不新增 `AiaoRx.transaction()`，不改运行时行为
-- **A2 · peer 统一**：`@aiao/rx` 一律进 `peerDependencies`；`@aiao/*` 之间所有 peer 写法统一为 `workspace:^`，
+- **A2 · peer 统一**：`@aiao/rx` 一律进 `peerDependencies`；`@aiao/*` 之间所有安装边统一为 `workspace:*`（2027-01-01 前是 `workspace:^`，见技术笔记「依赖写法」），
   原有 `peerDependenciesMeta.optional` 语义保留；门禁加这条规则
 - **A2 · 发布链验证**：从各项目**解析后的** release packageRoot（如 `rx-angular` 是 `dist/packages/rx-angular`）真实 `pnpm pack`，
   在工作区外的临时消费者用 npm 与 pnpm 安装同批 tgz 验证（见 AC#8）
@@ -254,11 +254,11 @@ SKILL.md 使用纯 YAML 围栏和必需的 `name` / `description`，manifest 的
 | 1   | A1：fixtures                          | 分别构造：未登记的非 private 包、**无 `src/index.ts` 的非 private 资源包**未登记、登记了已删除的包、重复登记、情景引用未登记的包；另给一个只在工作树、不在 fixture tag 树里的包                                                                                                                                                                       | 门禁非零退出，各自指出包名与来源字段；资源包与 `rx-test` 类 tool 包进入门禁范围，`listPublicPackages()` 的返回不变；tag 外的包在门禁范围内、不在投递范围内                                                                                                                                                                                                              | ✅   |
 | 2   | A1：fixtures                          | 情景在同一槽位放两个 backend；把 shared-impl 或 capability 包放进槽位；制造 `@aiao/*` 依赖环                                                                                                                                                                                                                                                          | 门禁非零退出，指明情景名 / 槽位 / 环上的包                                                                                                                                                                                                                                                                                                                              | ✅   |
 | 3   | A1：fixtures                          | 正例：wa-sqlite（local）+ Supabase（remote）；SQLite（local）+ HTTP（remote）QueryCache；具体 SQLite adapter 依赖 sqlite-core；本地 adapter + encrypted；backend 间单向边（如 `miniprogram → wa-sqlite`、`electron ⇢ pglite` optional peer）；反例：QueryCache 情景只声明 sync + querycache、而 sync 的 fixture `inject` 含 history 时删掉 history 包 | 正例全部通过；QueryCache 情景算出的必需项含 local backend 与 history / sync / querycache 三个插件（history 经 `inject` 闭合得出），纯本地情景不含它们；code-editor 情景不含任何 AiaoRX adapter；反例非零退出并指出缺的插件；`docs-plugin-surface` 的 QueryCache 包名取自事实源                                                                                          | ✅   |
-| 4   | A2：fixtures                          | `@aiao/rx` 放在 `dependencies`；`@aiao/*` peer 写成 `*` / `workspace:*` / `>=x`；删掉原有 `peerDependenciesMeta.optional`                                                                                                                                                                                                                             | 门禁非零退出；统一为 `peerDependencies` + `workspace:^` 且 optional 保留后通过                                                                                                                                                                                                                                                                                          | ✅   |
+| 4   | A2：fixtures                          | `@aiao/rx` 放在 `dependencies`；`@aiao/*` 安装边写成 `*` / `workspace:^` / `workspace:~` / `>=x` / `^x` / `x`；删掉原有 `peerDependenciesMeta.optional`                                                                                                                                                                                               | 门禁非零退出；统一为 `peerDependencies` + `workspace:*` 且 optional 保留后通过；第三方依赖与 devDependencies 不查                                                                                                                                                                                                                                                       | ✅   |
 | 5   | A1：真实仓库副本                      | 在临时副本里制造一处漏登，执行 CI 使用的**顶层入口** `pnpm audit:package-graph`                                                                                                                                                                                                                                                                       | 非零退出并显示为审计失败；未改动时同一入口在真实 `packages/` 上通过                                                                                                                                                                                                                                                                                                     | ✅   |
 | 6   | A1：fixtures                          | 生成器对同一 fixture 事实源 + 模板连续生成两次；手改生成物后跑 `--check`                                                                                                                                                                                                                                                                              | 两次输出字节一致、不含当前时间、带版本标识与事实摘要；篡改被 `--check` 检出并非零退出                                                                                                                                                                                                                                                                                   | ✅   |
 | 7   | A2 合并后                             | 对 `nx.json` 的 `release.projects`（`packages/*`，与门禁范围同集）解析出的全部项目跑 build                                                                                                                                                                                                                                                            | 全部通过，集合含 `rx-angular` / `rx-react` / `rx-vue`（它们不带 `js-lib` 标签，不能用 `tag:js-lib` 代替发布集合）；无运行时代码变更                                                                                                                                                                                                                                     | ✅   |
-| 8   | A2：各 packageRoot 已真实 `pnpm pack` | 解包检查；在工作区外临时项目分别用 npm、pnpm 安装同批 tgz（不经 workspace links / tsconfig paths），覆盖代表性 adapter / plugin / binding 组合                                                                                                                                                                                                        | 发布后的 dependencies / peers 为 `^<版本>`、入口与 `.d.ts` 齐全；三框架绑定可导入并最小构建；兼容组合下核心解析为同一路径；核心版本不兼容时安装或解析明确失败；A1 样例源编译、跑通 CRUD 断言并正常退出                                                                                                                                                                  | ✅   |
+| 8   | A2：各 packageRoot 已真实 `pnpm pack` | 解包检查；在工作区外临时项目分别用 npm、pnpm 安装同批 tgz（不经 workspace links / tsconfig paths），覆盖代表性 adapter / plugin / binding 组合                                                                                                                                                                                                        | 发布后的 dependencies / peers 为精确版本、入口与 `.d.ts` 齐全；三框架绑定可导入并最小构建；兼容组合下核心解析为同一路径；核心只差一个补丁号或候选号时安装也明确失败；A1 样例源编译、跑通 CRUD 断言并正常退出                                                                                                                                                            | ✅   |
 | 9   | B：本地 build                         | `pnpm nx build website`                                                                                                                                                                                                                                                                                                                               | 输出含 `llms.txt` 与 `llms-full.txt`；`llms.txt` 每节有链接与一句话描述，投递范围内的包都在选型索引里、范围外的包没有安装命令（另有 fixture：不在 tag 树里的包、npm 上停在旧版本的包不生成安装命令），版本标识等于登记的 `v*` tag，链接以 `docusaurus.config.ts` 的 `url` 为前缀；两文件不超过 B plan 定的 UTF-8 字节上限，超限时构建失败而非静默截断；中文与代码块完整 | ✅   |
 | 10  | B：站点已部署                         | 请求 `https://docs.aiao.io/llms.txt` 与 `https://docs.aiao.io/llms-full.txt`                                                                                                                                                                                                                                                                          | 主域直出 HTTP 200、零重定向，`Content-Type: text/plain; charset=utf-8`，正文不是 HTML fallback，含版本标识、选型表与样例片段。旧域的历史验收见 B 节；线上请求只作部署 smoke，不进 fixtures 单测                                                                                                                                                                         | ✅   |
 | 11  | C：exporter 已锁定                    | 临时项目安装真实核心 tgz（**核心为直接依赖**），执行锁定的 exporter 固定命令                                                                                                                                                                                                                                                                          | 生成的 Skill 路径、内容、相对引用与事实源一致；`SKILL.md` ≤ 10240 字节；tgz 含 `skills/aiao-rx/SKILL.md`，`files` 去掉 `"skills"` 时不含（反向用例）；核心仅被 peer 自动安装、或 Skill 路径无效时，结果与所选 exporter 文档一致并明确报告，不靠手工拷贝                                                                                                                 | ✅   |
@@ -310,7 +310,19 @@ backend 之间的单向依赖边真实存在且合法（`rx-adapter-miniprogram`
 不显式声明，改了事实源后 build 会命中旧缓存、pack 会带出旧 Skill。生成器自身的确定性由 A1 的 AC#6 守，
 两个消费 target 的缓存正确性分别由 B 的 AC#16、C 的 AC#17 守——各自在产物存在的阶段验收。
 
-**依赖写法**（已定案，A2 执行）：`@aiao/rx` 一律进 `peerDependencies`，写 `workspace:^`；`@aiao/*` 之间其余 peer 边同样统一为 `workspace:^`。
+**依赖写法**（A2 执行时写 `workspace:^`；owner 2027-01-01 改定为精确版本）：`@aiao/rx` 一律进 `peerDependencies`；发布出去的 `@aiao/*` 之间，
+`dependencies`、`optionalDependencies`、`peerDependencies` 一律写 `workspace:*`，打包后就是本次发布的精确版本。第三方依赖的写法不受影响。
+
+- **改定的原因**：0.0.x 下 `^0.0.33` 只放行自己，与精确版本相同；从 0.1.x 起 `^0.1.0` 会收 `0.1.1`。没有锁文件的项目会新旧混装，
+  核心比插件新时 npm 与 pnpm 都不提示。全部包同号发布、只测过同号的组合，放行别的版本等于承诺没测过的组合。
+- **实测**（2027-01-01，真实打包后改号，放进本机替身 registry，在仓库外用核心加 `rx-plugin-history` 安装）：npm 11.20.0、npm 12.2.3、pnpm 12.16.1、pnpm 12.23.0，
+  同版本都能装，没有 peer 提示。核心与插件差一个候选号、一个补丁号、或一个是候选版一个是正式版，共 7 种：npm 都以 `ERESOLVE` 退出；
+  pnpm 默认给出 peer 警告并装完，`strictPeerDependencies: true` 时以 `ERR_PNPM_PEER_DEP_ISSUES` 退出，`pnpm peers check` 也以非零退出。
+  同一套用例换成 `^` 写法，核心 `0.1.0-rc.2` 配插件 `0.1.0-rc.1`、核心 `0.1.0` 配插件 `0.1.0-rc.1`、核心 `0.1.1` 配插件 `0.1.0` 都没有任何提示。
+- **没有盖住的一种**：已经装好的 npm 项目里只升级核心，npm 只警告 `ERESOLVE overriding peer dependency` 并装完，`npm ls` 才报 `invalid`。升级说明要求一条命令一起升。
+- **单独有规则的包**：`rx-collaboration` 不公开发布，由自己的打包脚本把平台包写成精确版本的 peer，不归这道门禁管；`rx-taro` 的 `vite` 与 `@tarojs/cli` 是第三方依赖，照旧写范围。
+
+下面是 A2 当时的依据，写法以上面为准：
 
 - 发布产物对核心包给出三种关系（`npm view <pkg>@latest` 逐包核对 0.0.26 产物）：`workspace:*` 不论在 `dependencies` 还是 peer 里都被改写成精确版本
   （20 个包精确依赖 `0.0.26`、3 个包精确 peer），`*` 原样发布（6 个包的 peer 没有任何版本约束，哪个版本的核心都算满足）；
@@ -323,7 +335,7 @@ backend 之间的单向依赖边真实存在且合法（`rx-adapter-miniprogram`
   [`desktop-adapter-consumer.mjs`](../../../scripts/audit/desktop-adapter-consumer.mjs)（参数化目标表，不复制第二份脚本）。
 - 放在 `dependencies` 的兄弟边（`@aiao/utils`、`rx-adapter-sqlite-core` 之于各 SQLite 适配器等）由 manifest 照实读出，
   是否改成 peer 按「消费者会不会直接 import、是否必须单实例」逐条判，判定表在 [#113](https://github.com/aiao-io/aiao/pull/113) 描述里：
-  改成 peer 的只有 `rx-plugin-sync → rx-plugin-history`（必装）与 `rx-test → rx-plugin-tree`（optional），其余兄弟边留在 `dependencies`、写 `workspace:^`。
+  改成 peer 的只有 `rx-plugin-sync → rx-plugin-history`（必装）与 `rx-test → rx-plugin-tree`（optional），其余兄弟边留在 `dependencies`。
 - 对外承诺的措辞：声明共享宿主约束、**推荐把直接 import 的核心列为消费者顶层依赖**、用消费测试防止多实例。不写「改为 peer 即保证单实例」。
 - 影响面：消费者需显式安装核心包。提交标注 `BREAKING CHANGE`（0.x 下的级别换算见 versioning-policy §5），
   并在 `website/docs/migration/v1.md` 追加一节迁移说明。
@@ -366,7 +378,7 @@ backend 之间的单向依赖边真实存在且合法（`rx-adapter-miniprogram`
 | A1   | 样例源（位置在 plan 定，不进 `apps/`）                                  | 可运行初始化样例，载体片段与安装清单的唯一输入，CI 运行（AC#15）         |
 | A1   | `packages/rx/src/AiaoRx.ts` / `rx-adapter.ts` / `transaction/` 等       | `use` / `connect` / `AiaoRxAdapterLocalBase.transaction` 的 TSDoc        |
 | A1   | `requirements/epics/epic-007-public-api-gates.md`                       | 愿景补一句 + 目标清单加本故事（AC#14）                                   |
-| A2   | `packages/*/package.json`                                               | `@aiao/*` peer 统一为 `workspace:^`，optional 保留                       |
+| A2   | `packages/*/package.json`                                               | `@aiao/*` 安装边统一为 `workspace:*`，optional 保留                      |
 | A2   | `scripts/audit/tree-adapter-dependencies.spec.mjs`                      | optional peer 的断言并入 `package-graph` 门禁，类型导入的断言保留        |
 | A2   | 打包消费脚本（参照 `desktop-adapter-consumer.mjs`）                     | 真实 tgz 解包与 npm / pnpm 隔离消费（AC#8）                              |
 | A2   | `website/docs/migration/v1.md`                                          | 追加一节：核心包改 peer 的迁移说明                                       |

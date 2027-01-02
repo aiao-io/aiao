@@ -43,8 +43,21 @@ import {
   type RuleGroup,
   type SyncStats
 } from '@aiao/rx';
-import { concat, defer, EMPTY, finalize, forkJoin, Observable, of, throwError } from 'rxjs';
-import { catchError, filter, map, shareReplay, switchMap } from 'rxjs/operators';
+import {
+  catchError,
+  concat,
+  defer,
+  EMPTY,
+  filter,
+  finalize,
+  forkJoin,
+  map,
+  Observable,
+  of,
+  shareReplay,
+  switchMap,
+  throwError
+} from 'rxjs';
 import { queryCacheFingerprint } from './query-cache-sync-memo.js';
 import { QueryCacheWriteOrder } from './query-cache-write-order.js';
 

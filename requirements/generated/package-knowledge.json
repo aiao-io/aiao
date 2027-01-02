@@ -2322,7 +2322,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/code-editor",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/code-editor-angular",
@@ -2342,7 +2342,7 @@
             "kind": "dependencies",
             "name": "@aiao/code-editor",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/code-editor-react",
@@ -2362,7 +2362,7 @@
             "kind": "dependencies",
             "name": "@aiao/code-editor",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/code-editor-vue",
@@ -2416,7 +2416,7 @@
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx",
@@ -2436,25 +2436,25 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-adapter-pglite",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-electron",
@@ -2479,7 +2479,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-encrypted",
@@ -2501,7 +2501,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-http",
@@ -2523,19 +2523,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-wa-sqlite",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-miniprogram",
@@ -2559,25 +2559,25 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-encrypted",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-tree",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-pglite",
@@ -2599,13 +2599,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-sqlite",
@@ -2631,37 +2631,37 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-encrypted",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-history",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-tree",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-test",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-sqlite-core",
@@ -2681,19 +2681,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-sqlite-wasm",
@@ -2715,13 +2715,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-sqliteai",
@@ -2744,13 +2744,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-tree",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-supabase",
@@ -2772,13 +2772,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-tauri",
@@ -2800,19 +2800,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-adapter-wa-sqlite",
@@ -2835,7 +2835,7 @@
             "kind": "dependencies",
             "name": "@aiao/rx-i18n",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-admin",
@@ -2855,7 +2855,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-admin",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-admin-angular",
@@ -2875,7 +2875,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-admin",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-admin-react",
@@ -2895,7 +2895,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-admin",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-admin-vue",
@@ -2915,13 +2915,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-angular",
@@ -2941,13 +2941,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-client-generator",
@@ -2967,7 +2967,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-devtools",
@@ -2990,7 +2990,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-i18n",
@@ -3011,7 +3011,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-i18n",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-i18n-angular",
@@ -3031,7 +3031,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-i18n",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-i18n-react",
@@ -3051,7 +3051,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-i18n",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-i18n-vue",
@@ -3072,25 +3072,25 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-i18n",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-working-tree",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-model",
@@ -3110,31 +3110,31 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-angular",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-i18n-angular",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-model",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-history",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-model-angular",
@@ -3154,31 +3154,31 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-i18n-react",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-model",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-history",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-react",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-model-react",
@@ -3198,31 +3198,31 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-i18n-vue",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-model",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-history",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-vue",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-model-vue",
@@ -3243,25 +3243,25 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-i18n",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-plugin-search",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-board",
@@ -3282,13 +3282,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-board",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-board-angular",
@@ -3309,13 +3309,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-board",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-board-react",
@@ -3336,13 +3336,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-board",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-board-vue",
@@ -3363,25 +3363,25 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-client-generator",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-graph",
@@ -3406,19 +3406,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-angular",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-graph",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-graph-angular",
@@ -3438,19 +3438,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-graph",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-react",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-graph-react",
@@ -3470,19 +3470,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-graph",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-vue",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-graph-vue",
@@ -3503,13 +3503,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-history",
@@ -3537,7 +3537,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-p2p",
@@ -3563,25 +3563,25 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-history",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-sync",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-querycache",
@@ -3607,19 +3607,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-working-tree",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-replay",
@@ -3644,7 +3644,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-replay",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-replay-angular",
@@ -3664,7 +3664,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-replay",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-replay-react",
@@ -3684,7 +3684,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-replay",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-replay-vue",
@@ -3705,31 +3705,31 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-adapter-pglite",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-adapter-sqlite-wasm",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-search",
@@ -3754,13 +3754,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-search",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-search-angular",
@@ -3780,13 +3780,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-search",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-search-react",
@@ -3806,13 +3806,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-search",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-search-vue",
@@ -3833,25 +3833,25 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-adapter-sqlite-core",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-devtools",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-storage",
@@ -3877,19 +3877,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-history",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-sync",
@@ -3915,31 +3915,31 @@
             "kind": "dependencies",
             "name": "@aiao/error-reporting",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/supabase-jwt",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-team",
@@ -3965,7 +3965,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-team",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-team-angular",
@@ -3985,7 +3985,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-team",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-team-react",
@@ -4005,7 +4005,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-team",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-team-vue",
@@ -4026,19 +4026,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-client-generator",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-tree",
@@ -4063,19 +4063,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-angular",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-tree",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-tree-angular",
@@ -4095,19 +4095,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-tree",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-react",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-tree-react",
@@ -4127,19 +4127,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-tree",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-vue",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-tree-vue",
@@ -4160,19 +4160,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/rx-plugin-history",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-working-tree",
@@ -4197,19 +4197,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-angular",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-working-tree-angular",
@@ -4229,19 +4229,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-react",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-working-tree-react",
@@ -4261,19 +4261,19 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-vue",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-working-tree-vue",
@@ -4293,13 +4293,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-plugin-workspace",
@@ -4324,13 +4324,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-react",
@@ -4351,7 +4351,7 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx-adapter-miniprogram",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-taro",
@@ -4372,13 +4372,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx-plugin-tree",
             "optional": true,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-test",
@@ -4398,13 +4398,13 @@
             "kind": "peerDependencies",
             "name": "@aiao/rx",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           },
           {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
-            "range": "workspace:^"
+            "range": "workspace:*"
           }
         ],
         "name": "@aiao/rx-vue",
@@ -4669,7 +4669,7 @@
       }
     ]
   },
-  "digest": "474fd427b08c8bb2d5f27d33e3623b30cc7999738201c34753a5fd87d01805d7",
+  "digest": "60bd4bc1646a7a00f2ab25f8a412c1bbb82211b2ce4b8ec250a4c80af888698d",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,
@@ -4684,7 +4684,7 @@
       ]
     },
     "devInstall": "pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6",
-    "install": "pnpm add @aiao/rx@^0.0.33 @aiao/rx-adapter-pglite@^0.0.33 @aiao/rx-plugin-history@^0.0.33",
+    "install": "pnpm add --save-exact @aiao/rx@0.0.33 @aiao/rx-adapter-pglite@0.0.33 @aiao/rx-plugin-history@0.0.33",
     "source": "import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';\nimport { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';\nimport { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';\nimport assert from 'node:assert/strict';\n\n@Entity({\n  name: 'AiNote',\n  namespace: 'ai_example',\n  tableName: 'notes',\n  log: false,\n  properties: [{ name: 'label', type: PropertyType.string, required: true }]\n})\nexport class Note extends EntityBase {\n  label!: string;\n}\n\nconst database = new AiaoRx({\n  dbName: 'aiao-ai-local',\n  context: { userId: 'ai-example' },\n  entities: [Note],\n  sync: { local: { adapter: 'pglite' }, type: SyncType.None }\n});\n\ndatabase.use(aiaoRxPluginHistory);\ndatabase.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));\n\ntry {\n  const adapter = await database.connect('pglite');\n  assert.ok(adapter instanceof AiaoRxAdapterPGlite);\n  await adapter.transaction(async executor => {\n    const repository = executor.getRepository(Note);\n    const draft = database.entityManager.instantiate(Note);\n    draft.label = 'created';\n    const created = await repository.create(draft);\n    const query = { where: { combinator: 'and' as const, rules: [] } };\n    const rows = await repository.find(query);\n    assert.equal(rows.length, 1);\n    assert.equal(rows[0]?.label, 'created');\n    await repository.update(created, { label: 'updated' });\n    assert.equal((await repository.find(query))[0]?.label, 'updated');\n    await repository.remove(created);\n    assert.equal((await repository.find(query)).length, 0);\n  });\n  console.log('✅ 离线样例：初始化、CRUD 与事务执行器全部通过');\n} finally {\n  await database.disconnectAll();\n}\n"
   },
   "schemaVersion": 1,

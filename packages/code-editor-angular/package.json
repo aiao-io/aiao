@@ -29,7 +29,7 @@
     "codemirror": "^6.0.2"
   },
   "peerDependencies": {
-    "@aiao/code-editor": "workspace:^",
+    "@aiao/code-editor": "workspace:*",
     "@angular/common": "^22.3.3",
     "@angular/core": "^22.3.3",
     "@angular/forms": "^22.3.3",

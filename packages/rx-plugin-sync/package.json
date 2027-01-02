@@ -53,11 +53,11 @@
     ]
   },
   "dependencies": {
-    "@aiao/utils": "workspace:^",
+    "@aiao/utils": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-history": "workspace:^"
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*"
   }
 }

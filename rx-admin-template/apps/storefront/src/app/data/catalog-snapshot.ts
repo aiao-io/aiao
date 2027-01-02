@@ -8,9 +8,9 @@ import type {
 export type CatalogFetch = (url: string) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>;
 
 /**
- * 公开目录的共享快照与版本清单（US-248）：协作服务上的两个地址，清单由共享缓存短时间缓存，快照按远端身份、版本与每页行数缓存
+ * 公开目录的共享快照与版本清单（US-248）：商城服务上的两个地址，清单由共享缓存短时间缓存，快照按远端身份、版本与每页行数缓存
  *
- * @param path - 协作服务上目录的地址前缀（`app.config.json` 的 `catalogPath`）
+ * @param path - 商城服务上目录的地址前缀（`app.config.json` 的 `catalogPath`）
  * @param fetcher - 发请求
  * @returns 交给访客库适配器的 `publicSnapshot`：平台先看清单，本机已是最新就不发请求，本机还没有快照就取这里的快照
  *

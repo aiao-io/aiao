@@ -346,6 +346,9 @@
       "path": "./rx-admin-template/packages/orders"
     },
     {
+      "path": "./rx-admin-template/packages/shop-server"
+    },
+    {
       "path": "./apps/dev-rx-miniprogram"
     },
     {

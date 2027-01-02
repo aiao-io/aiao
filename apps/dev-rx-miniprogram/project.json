@@ -96,7 +96,7 @@
       }
     },
     "typecheck": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build", "^typecheck"]
     }
   }
 }

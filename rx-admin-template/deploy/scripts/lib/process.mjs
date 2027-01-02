@@ -3,9 +3,11 @@
  * 子进程的环境显式传入；失败时只报命令名与退出码，不把环境变量（含密钥）写进错误消息。
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { composeFile, composeProject, envFile, workspaceRoot } from './paths.mjs';
+import { composeFile, composeProject, envFile, nginxConf, workspaceRoot } from './paths.mjs';
 
 /**
  * 运行一个命令；`capture` 为 true 时收集标准输出并返回（`combined` 时连同标准错误，例如 `docker logs` 把容器的标准错误
@@ -58,12 +60,18 @@ export function run(command, args, options = {}) {
 /**
  * 调用本栈的 docker compose（固定项目名、compose 文件与 `.env.local`）。`.env.local` 的值覆盖终端里的同名变量，
  * `ADMIN_RELEASE` 显式传入（函数容器的发布标识），避免一次无关的 `up` 用默认值重建函数容器。
+ * `ADMIN_NGINX_CONF_SHA256` 是 {@link nginxConf} 的摘要，写在静态站点容器的标签上：nginx 只在启动时读配置，compose 决定要不要重建容器时
+ * 不看挂载文件的内容，标签变了它才会重建。
  * @param {string[]} args
  * @param {{ secrets: Record<string, string>, release: string, env?: Record<string, string>, capture?: boolean, quiet?: boolean, input?: string }} options
  */
-export function compose(args, options) {
+export async function compose(args, options) {
+  const nginx = createHash('sha256')
+    .update(await readFile(nginxConf))
+    .digest('hex');
+  const own = { ADMIN_RELEASE: options.release, ADMIN_NGINX_CONF_SHA256: nginx };
   return run('docker', ['compose', '-p', composeProject, '-f', composeFile, '--env-file', envFile, ...args], {
-    env: { ...process.env, ...options.secrets, ADMIN_RELEASE: options.release, ...options.env },
+    env: { ...process.env, ...options.secrets, ...own, ...options.env },
     capture: options.capture,
     quiet: options.quiet,
     input: options.input

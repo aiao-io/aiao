@@ -65,7 +65,8 @@ tags: [collaboration, packaging, testing, deploy]
 
 还没通过的：
 
-- AC#5：命令做完了，**应用自己的服务还不能由它起**：范围里写的「应用可以传入自己的安装目录、夹具与服务」只差服务这一项，它的字段由 T11 定义，等 T11 合入后补，补上之前这一条不算满足。已经做到的：
+- AC#5：范围里写的「应用可以传入自己的安装目录、夹具与服务」，服务这一项由 T11 补上了，**还没有在仓库外的应用里跑过带服务的一遍**，跑过之前这一条不算满足。已经做到的：
+  - 应用自己的服务写在 `E2eApp.services` 里，和协作服务同一种模式地起：Node 模式在本进程里，Edge 模式每个服务单独一个函数容器，只拿到公开的配置。写错的项在起栈之前报出：`packages/rx-collaboration/tests/e2e-app.spec.ts`；起停与转发：`packages/rx-collaboration/tests/e2e-services.spec.ts`。本仓库的模板用它起商城服务。
   - 命令 `rx-admin-collaboration-e2e` 随包交付，带着栈的 compose 文件与脚本；用法见 README「[在一次性栈上跑全栈用例](../../../packages/rx-collaboration/README.md#在一次性栈上跑全栈用例)」。
   - 仓库外的项目装上 tgz，用它起全栈环境跑协作包自己的浏览器用例，Node 与 Edge 两种命令入口都通过；跑完装好的包一个文件都没变，栈的状态文件写在临时目录并已删掉。复验：`pnpm nx run rx-collaboration-e2e:e2e-packed`，要 Docker，CI 不跑。
   - 包里的命令缺了文件、装好之后去找宿主仓库的 `docker/`，都会报出：`packages/rx-collaboration/tests/stack-command.spec.ts`（`pnpm nx test rx-collaboration`）与 `pack-consumer`。

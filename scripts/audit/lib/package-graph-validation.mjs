@@ -110,10 +110,22 @@ function validateDependencies(records) {
   return errors;
 }
 
+/** 使用方安装时会跟着装或核对的三类依赖；devDependencies 只在本仓库里用，不在内。 */
+const INSTALL_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+
+/** 不是 `workspace:*` 的 `@aiao/*` 安装边：打包之后会是一个范围，或者不随版本走。 */
+const inexactSiblings = ({ source, manifest }) =>
+  INSTALL_FIELDS.flatMap(field =>
+    Object.entries(manifest[field] ?? {})
+      .filter(([name, range]) => name.startsWith('@aiao/') && range !== 'workspace:*')
+      .map(
+        ([name, range]) => `${source}: ${field} 里的 ${name} 必须是 workspace:*，打包时换成精确版本（现为 ${range}）`
+      )
+  );
+
 /**
- * `@aiao/*` 安装边写法统一（US-602 A2）：核心包一律 peer `workspace:^`，
- * 其余 `@aiao/*` peer 与留在 dependencies 的兄弟边同样 `workspace:^`，
- * 发布标签树里标过 optional 的 peer 不得删掉 optional 语义。
+ * `@aiao/*` 安装边写法统一（US-602 A2）：核心包一律放 peer；`@aiao/*` 之间的安装边都写 `workspace:*`，
+ * 发布出去是精确版本；发布标签树里标过 optional 的 peer 不得删掉 optional 语义。
  *
  * @param records - 工作区包记录
  * @param releaseRecords - 发布标签树的包记录（{@link discoverRelease}），省略则跳过 optional 保留校验
@@ -129,14 +141,7 @@ function validatePeerConventions(records, releaseRecords) {
           `${record.source}: @aiao/rx 必须放 peerDependencies（现处于 ${field}，范围 ${manifest[field]['@aiao/rx']}）`
         );
     }
-    for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
-      if (name.startsWith('@aiao/') && range !== 'workspace:^')
-        errors.push(`${record.source}: peer ${name} 必须是 workspace:^（现为 ${range}）`);
-    }
-    for (const [name, range] of Object.entries(manifest.dependencies ?? {})) {
-      if (name.startsWith('@aiao/') && range !== 'workspace:^')
-        errors.push(`${record.source}: 兄弟依赖 ${name} 必须是 workspace:^（现为 ${range}）`);
-    }
+    errors.push(...inexactSiblings(record));
   }
   if (releaseRecords?.length) {
     const byName = new Map(records.map(record => [record.name, record]));

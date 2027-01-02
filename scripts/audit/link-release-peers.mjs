@@ -1,7 +1,7 @@
 /**
  * 给从 dist 发布的包补齐 `@aiao/*` 兄弟链接（US-602 A2 发布链配套）。
  *
- * `pnpm pack` / `pnpm publish` 改写 `workspace:^` 时，peer 的版本从**包目录下的**
+ * `pnpm pack` / `pnpm publish` 改写 `workspace:*` 时，peer 的版本从**包目录下的**
  * `node_modules/<dep>` 读 manifest：工作区成员走 lockfile 的 importer 记录解析，
  * 而从 `dist/packages/<name>`（非工作区成员）发布时没有 importer 记录，缺链接就会
  * 抛 `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`。

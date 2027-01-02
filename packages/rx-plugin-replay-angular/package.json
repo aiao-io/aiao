@@ -22,7 +22,7 @@
   },
   "type": "module",
   "peerDependencies": {
-    "@aiao/rx-plugin-replay": "workspace:^",
+    "@aiao/rx-plugin-replay": "workspace:*",
     "@angular/core": "^22.3.3"
   },
   "devDependencies": {

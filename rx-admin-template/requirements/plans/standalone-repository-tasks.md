@@ -208,9 +208,10 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 
 **T11 目录接口搬出协作包**
 
-- 新建 `rx-admin-template/packages/shop-server`（暂名），放目录服务与它的 Node、Edge 入口。用户端的 `catalogPath` 本来就可配置，指到新地址；补上 nginx、开发代理与全栈环境里的转发。
+- 新建 `rx-admin-template/packages/shop-server`，放目录服务与它的 Node、Edge 入口。用户端的 `catalogPath` 本来就可配置，指到新地址；补上 nginx、开发代理与全栈环境里的转发。
 - 两条路由删掉之后，`catalog: false` 保留一个版本，只为让 aiao-media 照常编译，不再起作用。
-- 完成标准：两个接口的状态码、内容与响应头和以前一样，Node 与 Edge 都测过；协作包的入口对这两个地址答 404。
+- 分两个 PR。第一个建服务，让用户端、开发环境、全栈用例与部署都改用它，协作包的两条路由留着；第二个删掉协作包里的路由、它的词条与用例，连同新服务里对着旧路由逐项比对的 `parity.spec.ts`。中间这一版线上新旧两个地址都答，用户端先后发布都不会断。
+- 完成标准：两个接口的状态码、内容与响应头和以前一样，Node 与 Edge 都测过；协作包的入口对这两个地址和对任何不认识的地址一样答复：没带令牌 401，带了令牌 409。
 
 **T12 证明旧库不受影响**
 
@@ -220,6 +221,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 - 协作包另写一份用示例应用的升级用例，先看它通过，再在 T14 搬走商城那份：它是 US-250 的验收证据，也保护留在本仓库的平台 SQL。它照旧读标签，助手补上 `v0.0.32` 起迁移的新位置，造旧库时跳过标签里那 6 份商城迁移，换上示例应用的：旧库里要是留着商城的登记，T08 的检查会在升级开始前就停下。
 - 给 `rx-collaboration:pack-consumer` 加一条核对：从装好的包里载入 `./server`，`exampleMigrations` 还在，是空清单。US-344 AC#10 只差这一条。
 - 完成标准：全部通过；在没有任何 git 标签的检出里，商城的升级用例照样全部执行，没有跳过；故意漏掉一个函数替换，用例会变红；包里的 `./server` 不再导出 `exampleMigrations`，`pack-consumer` 会变红。
+- 已做完，US-344 随之关闭。商城三版的安装文件在 `packages/rx-collaboration/tests/fixtures/shop-releases/`（56 份 SQL，压缩后 138 KB），T14 随 `shop-upgrade`、`install-upgrade` 两份用例与 `shop-releases.testing.ts` 一起搬；示例应用的那份是 `released-upgrade.integration.spec.ts`，留在协作包。「拆分前最后一版」取 `ad105860d`，商城分出去（PR #95）之前 `main` 上的最后一个提交。两边共用的助手在 `upgrade.testing.ts` 与 `install-digest.testing.ts`，T14 要经 `./testing/server` 给出去。
 
 **T13 测试入口进包**
 

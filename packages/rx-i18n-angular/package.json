@@ -23,7 +23,7 @@
   "peerDependencies": {
     "@angular/core": "^22.3.3",
     "rxjs": "^7.8.2",
-    "@aiao/rx-i18n": "workspace:^"
+    "@aiao/rx-i18n": "workspace:*"
   },
   "devDependencies": {
     "@angular/common": "22.3.3",

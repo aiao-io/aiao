@@ -6,7 +6,7 @@ license: MIT
 
 # AiaoRX 组合指南
 
-事实摘要：`df030447330de8207834a2d2fb9bd2e25d6a48998a5a1f0aab69df631aeabd91`。由事实源、manifest、插件源码与已验证样例生成，仅列 v0.0.33 已发布包。
+事实摘要：`3a69ddc1cf4dd54e2da53952bb21284830a5dff85e6df9c037908102bd76b619`。由事实源、manifest、插件源码与已验证样例生成，仅列 v0.0.33 已发布包。
 
 ## 何时使用
 
@@ -162,7 +162,7 @@ license: MIT
 ## Node 离线样例
 
 ```sh
-pnpm add @aiao/rx@^0.0.33 @aiao/rx-adapter-pglite@^0.0.33 @aiao/rx-plugin-history@^0.0.33
+pnpm add --save-exact @aiao/rx@0.0.33 @aiao/rx-adapter-pglite@0.0.33 @aiao/rx-plugin-history@0.0.33
 pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6
 ```
 

@@ -754,7 +754,7 @@ The version is the log watermark of an entity in the public bucket (`rx_bucket_s
 - The manifest has the wrong shape (no remote identity or no version table, or a version that is not a non-negative integer): it throws `SupabaseDataError` and does not treat this as "nothing changed".
 - The manifest or the snapshot cannot be fetched: the error is thrown as is, and this round is handled as temporarily unreachable. It does not switch to another way of reading.
 
-A shared snapshot is what an anonymous caller sees; signed-in callers still use batch reads under their own identity. The two addresses must read through PostgREST with the public key (the same rows and columns that visitors can read themselves). Do not generate them with a server key. When a snapshot has more than one page, the following pages are pulled through `rx_pull_bucket_snapshot` as usual. The collaboration service of the Admin template provides both addresses (`GET /catalog/manifest` and `GET /catalog/snapshot?backend=&version=&limit=`).
+A shared snapshot is what an anonymous caller sees; signed-in callers still use batch reads under their own identity. The two addresses must read through PostgREST with the public key (the same rows and columns that visitors can read themselves). Do not generate them with a server key. When a snapshot has more than one page, the following pages are pulled through `rx_pull_bucket_snapshot` as usual. The shop service of the Admin template provides both addresses (`GET /catalog/manifest` and `GET /catalog/snapshot?backend=&version=&limit=`).
 
 ## Realtime sync
 

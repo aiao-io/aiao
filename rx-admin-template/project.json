@@ -321,6 +321,10 @@
         {
           "projects": ["rx-collaboration"],
           "target": "build-edge"
+        },
+        {
+          "projects": ["rx-admin-template-shop-server"],
+          "target": "build"
         }
       ]
     },
@@ -387,6 +391,10 @@
         {
           "projects": ["rx-collaboration"],
           "target": "build-edge"
+        },
+        {
+          "projects": ["rx-admin-template-shop-server"],
+          "target": "build"
         }
       ],
       "options": {
@@ -462,6 +470,10 @@
         {
           "projects": ["rx-collaboration"],
           "target": "build-edge"
+        },
+        {
+          "projects": ["rx-admin-template-shop-server"],
+          "target": "build"
         }
       ]
     },
@@ -540,6 +552,25 @@
         "command": "node scripts/dev/api.mjs"
       }
     },
+    "dev-shop": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "cache": false,
+      "dependsOn": [
+        "dev-stack",
+        {
+          "projects": ["rx-admin-template-shop-server"],
+          "target": "build"
+        }
+      ],
+      "readyWhen": {
+        "url": "http://127.0.0.1:8089/catalog/manifest"
+      },
+      "options": {
+        "cwd": "rx-admin-template",
+        "command": "node scripts/dev/shop.mjs"
+      }
+    },
     "dev-dashboard": {
       "executor": "nx:run-commands",
       "continuous": true,
@@ -564,6 +595,10 @@
         },
         {
           "target": "dev-api",
+          "waitFor": "ready"
+        },
+        {
+          "target": "dev-shop",
           "waitFor": "ready"
         },
         {
@@ -606,6 +641,10 @@
         },
         {
           "projects": ["supabase-dev"],
+          "target": "build"
+        },
+        {
+          "projects": ["rx-admin-template-shop-server"],
           "target": "build"
         }
       ]

@@ -17,7 +17,7 @@
  * 不用 `nx release publish`：它非交互地跑 `pnpm publish`，账号开了 2FA 就一定失败。
  *
  * 发布前用 `linkReleasePeers` 给 `dist/packages/*`（Angular 系）补 `@aiao/*` 兄弟链接，
- * 否则 `pnpm publish` 改写在 dist 根里的 `workspace:^` 会抛 `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`。
+ * 否则 `pnpm publish` 改写在 dist 根里的 `workspace:*` 会抛 `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`。
  *
  * @example
  * ```bash

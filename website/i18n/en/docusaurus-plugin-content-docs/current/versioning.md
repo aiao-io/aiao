@@ -30,6 +30,32 @@ The public API is not frozen during `0.x`, so a minor version may contain breaki
 
 All published `@aiao/*` packages form a **fixed release group** and share one version number. Upgrade them together; do not mix versions.
 
+### Dependencies between the packages
+
+The core package `@aiao/rx` is always a peer dependency of the other packages: your project installs it, and there is one copy of it. The other `@aiao/*` packages are peers in some places and regular dependencies in others; regular dependencies are installed for you.
+
+**From `0.1.0` on, all of these are exact versions.** For example, `@aiao/rx-plugin-history@0.1.0` declares `"@aiao/rx": "0.1.0"` (peer) and `"@aiao/utils": "0.1.0"` (regular dependency). Each package accepts only the same release of the others, so a project without a lockfile does not end up with a mix. Earlier releases use `^<version>`. `^0.0.33` already allowed only `0.0.33`. The release candidate `0.1.0-rc.1` uses `^0.1.0-rc.1`, which also accepts later candidates and `0.1.x`, so a mix may go unreported.
+
+**Write the same exact version for every `@aiao/*` package you use, and upgrade them all in one command:**
+
+```bash npm2yarn
+npm install --save-exact @aiao/rx@0.1.0 @aiao/rx-adapter-wa-sqlite@0.1.0 @aiao/rx-plugin-history@0.1.0
+```
+
+Keep `--save-exact`. Without it, `package.json` gets `^0.1.0`, and a later install can pick another version.
+
+When core and a plugin have different versions, the package manager reports it but does not always stop:
+
+| Package manager | When                                               | Result                                                                                                                                                                                             |
+| --------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| npm             | First install, or you upgraded only the plugin     | Fails with `ERESOLVE`                                                                                                                                                                              |
+| npm             | You upgraded only core in a project already set up | One warning, `ERESOLVE overriding peer dependency`, and the install finishes. `npm ls @aiao/rx` then marks it as `invalid`                                                                         |
+| pnpm            | Any time                                           | By default only the warning `Issues with peer dependencies found`, and the install finishes. With `strictPeerDependencies: true` in `pnpm-workspace.yaml` it fails with `ERR_PNPM_PEER_DEP_ISSUES` |
+
+This is how npm 11, npm 12, and pnpm 12 behave. With pnpm you can add `pnpm peers check` to CI: it exits with a non-zero status when versions differ. If you see any of these, set every `@aiao/*` package to the same version.
+
+If you pinned an `@aiao/*` package with `overrides`, change it when you upgrade, or remove it. The packages that come along are now at the same exact version, so you no longer need to pin them.
+
 ## The public API surface
 
 "Public API" = the symbols exported from each package's `src/index.ts` (and its declared subpath entries) that are not marked `@internal`.

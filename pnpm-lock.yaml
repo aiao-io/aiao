@@ -1356,6 +1356,9 @@ importers:
       '@modules/orbit':
         specifier: workspace:*
         version: link:../modules/orbit
+      '@sqliteai/sqlite-wasm':
+        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
+        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -1499,7 +1502,7 @@ importers:
   packages/code-editor-react:
     dependencies:
       '@aiao/code-editor':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../code-editor
       '@codemirror/commands':
         specifier: ^6.11.2
@@ -1530,7 +1533,7 @@ importers:
   packages/code-editor-vue:
     dependencies:
       '@aiao/code-editor':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../code-editor
       '@codemirror/commands':
         specifier: ^6.11.2
@@ -1572,7 +1575,7 @@ importers:
   packages/rx:
     dependencies:
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -1591,13 +1594,13 @@ importers:
   packages/rx-adapter-electron:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
     devDependencies:
       '@aiao/rx-adapter-pglite':
@@ -1625,7 +1628,7 @@ importers:
   packages/rx-adapter-encrypted:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       rxjs:
         specifier: ^7.8.0
@@ -1634,7 +1637,7 @@ importers:
   packages/rx-adapter-http:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       rxjs:
         specifier: ^7.8.2
@@ -1656,13 +1659,13 @@ importers:
   packages/rx-adapter-miniprogram:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
       '@aiao/rx-adapter-wa-sqlite':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-wa-sqlite
       '@subframe7536/sqlite-wasm':
         specifier: 1.3.1
@@ -1678,13 +1681,13 @@ importers:
   packages/rx-adapter-pglite:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-encrypted':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-encrypted
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       '@electric-sql/pglite':
         specifier: 0.5.12
@@ -1718,10 +1721,10 @@ importers:
   packages/rx-adapter-sqlite:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
       '@sqlite.org/sqlite-wasm':
         specifier: 3.55.0-build1
@@ -1758,13 +1761,13 @@ importers:
   packages/rx-adapter-sqlite-core:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-encrypted':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-encrypted
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       comlink:
         specifier: ^4.4.2
@@ -1795,13 +1798,13 @@ importers:
   packages/rx-adapter-sqlite-wasm:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       '@subframe7536/sqlite-wasm':
         specifier: 1.3.1
@@ -1835,14 +1838,11 @@ importers:
   packages/rx-adapter-sqliteai:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
-      '@sqliteai/sqlite-wasm':
-        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
-        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
     devDependencies:
       '@aiao/rx-plugin-history':
         specifier: workspace:*
@@ -1859,6 +1859,9 @@ importers:
       '@aiao/rx-test':
         specifier: workspace:*
         version: link:../rx-test
+      '@sqliteai/sqlite-wasm':
+        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
+        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
       comlink:
         specifier: ^4.4.2
         version: 4.4.2
@@ -1869,7 +1872,7 @@ importers:
   packages/rx-adapter-supabase:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@supabase/supabase-js':
         specifier: ^2.120.0
@@ -1903,10 +1906,10 @@ importers:
   packages/rx-adapter-tauri:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
     devDependencies:
       '@aiao/rx-plugin-history':
@@ -1919,13 +1922,13 @@ importers:
   packages/rx-adapter-wa-sqlite:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
     devDependencies:
       '@aiao/rx-plugin-history':
@@ -1953,7 +1956,7 @@ importers:
   packages/rx-admin:
     dependencies:
       '@aiao/rx-i18n':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-i18n
       rxjs:
         specifier: ^7.8.2
@@ -2043,10 +2046,10 @@ importers:
   packages/rx-angular:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       '@angular/core':
         specifier: 22.3.3
@@ -2074,10 +2077,10 @@ importers:
   packages/rx-client-generator:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       glob:
         specifier: ^15.0.20
@@ -2250,13 +2253,13 @@ importers:
   packages/rx-model:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-i18n':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-i18n
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       '@ui-sdk/core':
         specifier: 0.1.0-beta.25
@@ -2351,7 +2354,7 @@ importers:
   packages/rx-model-react:
     dependencies:
       '@aiao/rx-i18n-react':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-i18n-react
       '@ui-sdk/core':
         specifier: 0.1.0-beta.25
@@ -2400,7 +2403,7 @@ importers:
   packages/rx-model-vue:
     dependencies:
       '@aiao/rx-i18n-vue':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-i18n-vue
       '@lucide/vue':
         specifier: ^1.91.0
@@ -2449,13 +2452,13 @@ importers:
   packages/rx-plugin-board:
     dependencies:
       '@aiao/rx-i18n':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-i18n
       '@aiao/rx-plugin-search':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-plugin-search
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -2573,16 +2576,16 @@ importers:
   packages/rx-plugin-graph:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
       '@aiao/rx-client-generator':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-client-generator
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -2664,10 +2667,10 @@ importers:
   packages/rx-plugin-history:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -2676,7 +2679,7 @@ importers:
   packages/rx-plugin-p2p:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       rxjs:
         specifier: ^7.8.2
@@ -2689,16 +2692,16 @@ importers:
   packages/rx-plugin-querycache:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-plugin-history':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-plugin-history
       '@aiao/rx-plugin-sync':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-plugin-sync
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -2707,10 +2710,10 @@ importers:
   packages/rx-plugin-replay:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       '@rrweb/types':
         specifier: 2.4.0
@@ -2771,13 +2774,13 @@ importers:
   packages/rx-plugin-search:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-adapter-sqlite-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -2798,6 +2801,9 @@ importers:
       '@aiao/rx-adapter-wa-sqlite':
         specifier: workspace:*
         version: link:../rx-adapter-wa-sqlite
+      '@sqliteai/sqlite-wasm':
+        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
+        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
 
   packages/rx-plugin-search-angular:
     dependencies:
@@ -2862,10 +2868,10 @@ importers:
   packages/rx-plugin-storage:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -2896,13 +2902,13 @@ importers:
   packages/rx-plugin-sync:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-plugin-history':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-plugin-history
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -2911,19 +2917,19 @@ importers:
   packages/rx-plugin-team:
     dependencies:
       '@aiao/error-reporting':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../error-reporting
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-plugin-working-tree':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-plugin-working-tree
       '@aiao/supabase-jwt':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../supabase-jwt
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       '@supabase/supabase-js':
         specifier: ^2.120.0
@@ -2999,13 +3005,13 @@ importers:
   packages/rx-plugin-tree:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-client-generator':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-client-generator
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -3083,13 +3089,13 @@ importers:
   packages/rx-plugin-working-tree:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-plugin-history':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-plugin-history
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.2
@@ -3171,10 +3177,10 @@ importers:
   packages/rx-plugin-workspace:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       idb-keyval:
         specifier: ^6.3.0
@@ -3196,10 +3202,10 @@ importers:
   packages/rx-react:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.0
@@ -3234,10 +3240,10 @@ importers:
   packages/rx-test:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/rx-plugin-tree':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx-plugin-tree
       rxjs:
         specifier: ^7.8.2
@@ -3253,10 +3259,10 @@ importers:
   packages/rx-vue:
     dependencies:
       '@aiao/rx':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../rx
       '@aiao/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       rxjs:
         specifier: ^7.8.0
@@ -3292,6 +3298,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../packages/rx
+      '@aiao/rx-admin-template-shop-server':
+        specifier: workspace:*
+        version: link:packages/shop-server
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../packages/rx-collaboration
@@ -3395,6 +3404,9 @@ importers:
       '@aiao/rx-admin-template-orders':
         specifier: workspace:*
         version: link:../../packages/orders
+      '@aiao/rx-admin-template-shop-server':
+        specifier: workspace:*
+        version: link:../../packages/shop-server
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../../../packages/rx-collaboration
@@ -3615,6 +3627,19 @@ importers:
       '@aiao/rx-adapter-pglite':
         specifier: workspace:*
         version: link:../../../packages/rx-adapter-pglite
+
+  rx-admin-template/packages/shop-server:
+    dependencies:
+      '@aiao/error-reporting':
+        specifier: workspace:*
+        version: link:../../../packages/error-reporting
+      '@aiao/supabase-jwt':
+        specifier: workspace:*
+        version: link:../../../packages/supabase-jwt
+    devDependencies:
+      '@aiao/rx-collaboration':
+        specifier: workspace:*
+        version: link:../../../packages/rx-collaboration
 
   website:
     dependencies:

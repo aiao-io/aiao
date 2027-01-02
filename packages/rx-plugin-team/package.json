@@ -60,13 +60,13 @@
     "!**/*.tsbuildinfo"
   ],
   "dependencies": {
-    "@aiao/error-reporting": "workspace:^",
-    "@aiao/supabase-jwt": "workspace:^"
+    "@aiao/error-reporting": "workspace:*",
+    "@aiao/supabase-jwt": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-working-tree": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
     "rxjs": "^7.8.2"
   },

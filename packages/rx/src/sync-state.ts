@@ -11,8 +11,15 @@
  * 这样这一层可以用普通 Subject 完整测出来，不必搭一整个 AiaoRx。
  */
 
-import { BehaviorSubject, combineLatest, type Observable, Subject, Subscription } from 'rxjs';
-import { distinctUntilChanged, map } from 'rxjs/operators';
+import {
+  BehaviorSubject,
+  combineLatest,
+  distinctUntilChanged,
+  map,
+  type Observable,
+  Subject,
+  Subscription
+} from 'rxjs';
 import type { RemoteEntityRef } from './rx-adapter.js';
 
 /**

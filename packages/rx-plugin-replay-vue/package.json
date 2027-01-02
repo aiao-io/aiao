@@ -51,7 +51,7 @@
     ]
   },
   "peerDependencies": {
-    "@aiao/rx-plugin-replay": "workspace:^",
+    "@aiao/rx-plugin-replay": "workspace:*",
     "vue": "^3.5.43"
   },
   "devDependencies": {

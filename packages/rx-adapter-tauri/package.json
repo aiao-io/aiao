@@ -39,13 +39,13 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-adapter-sqlite-core": "workspace:^"
+    "@aiao/rx-adapter-sqlite-core": "workspace:*"
   },
   "devDependencies": {
     "@aiao/rx-plugin-history": "workspace:*",
     "@aiao/rx-test": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

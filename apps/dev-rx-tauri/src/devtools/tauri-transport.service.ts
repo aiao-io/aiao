@@ -9,7 +9,7 @@ import {
 } from '@modules/rx-devtools-panel/wire';
 import { invoke } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { listenWhenLive } from './tauri-live-listener';
 
 /**
  * {@link DevToolsTransport} 的 Tauri 实现：面板 WebView ↔ 主 WebView 的定向中继。
@@ -33,7 +33,7 @@ export class TauriTransportService implements DevToolsTransport, OnDestroy {
   private readonly listeners = new Set<(msg: DevToolsMessage) => void>();
   private readonly frameListeners = new Set<(frame: unknown) => void>();
 
-  /** 连接状态；`listen` 注册成功即为已连接，摘除监听即为断开。 */
+  /** 连接状态；监听证实收得到才算已连接，摘除监听即为断开。 */
   readonly connected = signal(false);
   /** 每次重连自增一次（Tauri 下只在窗口重建时发生）。 */
   readonly connectionEpoch = signal(0);
@@ -84,10 +84,10 @@ export class TauriTransportService implements DevToolsTransport, OnDestroy {
 
   private async connect(): Promise<void> {
     try {
-      // 与 connector 侧同一个理由：全局 `listen` 的 target 是 `Any`，会无视 Rust 侧的
-      // 定向过滤收到所有帧（含本窗口自己发出的）。绑到本窗口才是真正的定向接收。
-      this.unlisten = await getCurrentWebviewWindow().listen<string>('devtools:message', event => {
-        const frame = JSON.parse(event.payload) as unknown;
+      // 一置 `connected`，面板端点就发出 `PROTOCOL_HELLO`，所以监听要先收得到：connector 对每条
+      // HELLO 只回一次要约，丢了它，这一轮面板就停在 `idle`，连退回 v1 的计时都不会开始。
+      this.unlisten = await listenWhenLive('devtools:message', payload => {
+        const frame = JSON.parse(payload) as unknown;
         this.notifyFrameListeners(frame);
         if (isDevToolsMessage(frame)) this.notifyListeners(frame);
       });

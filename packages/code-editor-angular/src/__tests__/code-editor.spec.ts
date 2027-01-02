@@ -727,8 +727,8 @@ describe('CodeEditor', () => {
       };
       const core = JSON.parse(readFileSync('../code-editor/package.json', 'utf8')) as { version: string };
       const range = own.peerDependencies['@aiao/code-editor'];
-      // US-602 A2 起 peer 统一为 `workspace:^`，发布时改写为 `^<该包工作区版本>`，语义断言按改写后的范围算。
-      const publishedRange = range === 'workspace:^' ? `^${core.version}` : range;
+      // `@aiao/*` peer 统一写 `workspace:*`（US-602 A2），发布时改写为该包的精确版本，语义断言按改写后的范围算。
+      const publishedRange = range === 'workspace:*' ? core.version : range;
 
       expect(validRange(publishedRange), `peer 范围不是合法的 semver 范围："${range}"`).not.toBeNull();
       expect(gte(minVersion(publishedRange)!, core.version)).toBe(true);

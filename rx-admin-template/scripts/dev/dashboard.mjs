@@ -23,7 +23,7 @@ import { databaseUrl, loadEnv } from '../../deploy/scripts/lib/env.mjs';
 import { deployedWorkspace, productRoot, workspaceRoot } from '../../deploy/scripts/lib/paths.mjs';
 import { run } from '../../deploy/scripts/lib/process.mjs';
 import { developmentAccounts } from './accounts.mjs';
-import { apiUrl, appUrl, apps, dashboard, dashboardUrl, host, stack, storefront } from './services.mjs';
+import { apiUrl, appUrl, apps, dashboard, dashboardUrl, host, shopUrl, stack, storefront } from './services.mjs';
 
 /** 验证码邮件的标题（`deploy/local/docker-compose.yml` 的 GOTRUE_MAILER_SUBJECTS_*）：开发导航只读这个标题的邮件。 */
 export const codeSubject = 'Admin 模板登录验证码';
@@ -85,6 +85,7 @@ export function dashboardValues({ secrets, workspaceRoot: root, branch, accounts
     VUE_URL: app.vue,
     STOREFRONT_URL: appUrl(storefront),
     API_URL: apiUrl,
+    SHOP_URL: shopUrl,
     GATEWAY_URL: stack.gateway,
     STUDIO_URL: stack.studio,
     MAIL_URL: stack.mail,
@@ -126,6 +127,8 @@ export async function serviceStatus({ anonKey, http = probeHttp, tcp = port => p
   const probes = {
     ...Object.fromEntries([...apps, storefront].map(app => [app.id, () => http(`${appUrl(app)}/`)])),
     api: () => http(`${apiUrl}/health`),
+    // 商城服务没有单独的健康检查：读得到清单，它和网关、公开目录就都好
+    shop: () => http(`${shopUrl}/catalog/manifest`),
     gateway: () =>
       http(`${stack.gateway}/auth/v1/health`, { headers: { apikey: anonKey, authorization: `Bearer ${anonKey}` } }),
     studio: () => http(`${stack.studio}/`),

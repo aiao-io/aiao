@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
-import { collaboration, run } from './lib/process.mjs';
+import { composeFile, nginxConf } from './lib/paths.mjs';
+import { collaboration, compose, run } from './lib/process.mjs';
 
 describe('部署脚本子进程', () => {
   it('命令无响应时报告命令和超时时间', async () => {
@@ -29,6 +34,21 @@ describe('部署脚本子进程', () => {
     ].join(' ');
     const output = await run(process.execPath, ['-e', script], { capture: true, combined: true, quiet: true });
     assert.equal(output, '等之前等之前');
+  });
+});
+
+describe('本栈的 docker compose', () => {
+  it('静态站点的容器带着 nginx.conf 的摘要：配置变了，下一次 local-up 就重建它，已经在跑的栈不会一直用旧配置', async t => {
+    const bin = await mkdtemp(path.join(tmpdir(), 'admin-compose-'));
+    t.after(() => rm(bin, { recursive: true, force: true }));
+    await writeFile(path.join(bin, 'docker'), '#!/bin/sh\nprintf %s "$ADMIN_NGINX_CONF_SHA256"\n', { mode: 0o755 });
+    const passed = await compose(['up'], { secrets: {}, release: 'none', capture: true, env: { PATH: bin } });
+    const conf = await readFile(nginxConf);
+    assert.equal(passed, createHash('sha256').update(conf).digest('hex'));
+
+    const web = /\n {2}web:\n([\s\S]*?)\n\n {2}\w/.exec(await readFile(composeFile, 'utf8'))?.[1] ?? '';
+    assert.match(web, /\.\/nginx\.conf:\/etc\/nginx\/conf\.d\/default\.conf:ro/);
+    assert.match(web, /\n {4}labels:\n(?: {6}#.*\n)* {6}[\w.-]+: \$\{ADMIN_NGINX_CONF_SHA256:-none\}\n/);
   });
 });
 

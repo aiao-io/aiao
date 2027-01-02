@@ -8,6 +8,8 @@ import dts from 'vite-plugin-dts';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
+  // Worker 文件按相对地址引用。默认的 `/assets/…` 指到使用方站点的根目录，那里没有这个文件
+  base: './',
   cacheDir: '../../node_modules/.vite/packages/rx-adapter-sqliteai',
   plugins: [
     dts({
@@ -50,6 +52,12 @@ export default defineConfig(() => ({
       checks: { pluginTimings: false },
       external: ['@aiao/rx', '@aiao/rx-adapter-sqlite-core', '@aiao/utils', 'comlink', 'rxjs', '@sqliteai/sqlite-wasm']
     }
+  },
+  // Worker 另走一次打包，不看上面的 external。上游有单独的许可证，代码与 wasm 都不能进产物（scripts/audit/sqliteai-bundle.mjs）；
+  // 按包名引用只有 ES 格式写得出来。
+  worker: {
+    format: 'es' as const,
+    rolldownOptions: { external: ['@sqliteai/sqlite-wasm'] }
   },
   server: {
     headers: {

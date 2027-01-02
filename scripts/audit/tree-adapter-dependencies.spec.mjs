@@ -18,7 +18,7 @@ for (const adapter of adapters) {
     if (adapter === 'sqlite-wasm') {
       assert.equal(pkg.peerDependencies?.[plugin], undefined);
     }
-    // tree 的 optional peer 写法（workspace:^ + peerDependenciesMeta.optional 保留）由
+    // tree 的 optional peer 写法（workspace:* + peerDependenciesMeta.optional 保留）由
     // package-graph 门禁的「@aiao/* peer 统一」与「optional 保留」两条规则统一守护，不在这里重复断言。
   });
 

@@ -43,7 +43,7 @@
   "peerDependencies": {
     "rxjs": "^7.8.2",
     "vue": "^3.5.43",
-    "@aiao/rx-i18n": "workspace:^"
+    "@aiao/rx-i18n": "workspace:*"
   },
   "devDependencies": {
     "vue": "^3.5.44",

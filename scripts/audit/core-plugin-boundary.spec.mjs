@@ -219,7 +219,7 @@ test('绑定包在任一依赖字段里列插件都会被报出来', async () =>
   // 说明绑定包的测试还在替插件背书，下一次改动很容易又长回 peer。
   for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
     await withTempRoot(async root => {
-      await writeBinding(root, { [field]: { '@aiao/rx': 'workspace:^', '@aiao/rx-plugin-graph': 'workspace:^' } });
+      await writeBinding(root, { [field]: { '@aiao/rx': 'workspace:*', '@aiao/rx-plugin-graph': 'workspace:*' } });
       assert.deepEqual(await auditReactBinding(root), [
         `packages/rx-react/package.json·${field}·@aiao/rx-plugin-graph`
       ]);
