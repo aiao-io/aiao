@@ -35,6 +35,23 @@ describe('副本与本仓库隔开', () => {
     assert.equal(environment.GIT_CEILING_DIRECTORIES, '/tmp');
   });
 
+  it('Nx 的缓存放在工作区自己的目录里：默认在 ~/.nx 下，副本删了它还留着', () => {
+    const outside = { NX_CACHE_DIRECTORY: '/repo/.nx/cache' };
+    assert.equal(cleanEnvironment('/repo', '/tmp/copy', outside).NX_CACHE_DIRECTORY, '.nx/cache');
+  });
+
+  it('全栈用例的设置由副本里的目标自己给：外面的命令入口、应用配置与栈标识不带进去，只留起始端口', () => {
+    const environment = cleanEnvironment('/repo', '/tmp/copy', {
+      ADMIN_E2E_COMMANDS: 'edge',
+      ADMIN_E2E_APP: '/repo/e2e-app.mjs',
+      ADMIN_E2E_TARGET: 'deployed',
+      SUPABASE_CI_ID: 'x',
+      ADMIN_E2E_PORT_BASE: '8406'
+    });
+    const kept = Object.keys(environment).filter(name => /^(?:ADMIN|SUPABASE)_/.test(name));
+    assert.deepEqual(kept, ['ADMIN_E2E_PORT_BASE'], '与另一次运行并行时靠它错开端口');
+  });
+
   it('写到别的仓库里、或上级目录装着 node_modules 时停下：装不到的包会往上找到它', () =>
     temporary(async directory => {
       const inside = path.join(directory, 'repo/a/b');

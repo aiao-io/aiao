@@ -21,8 +21,8 @@ name: CI Template (Reusable)
 #          ├─ sql (真 PostgreSQL 15 / 17) ──────┤
 #          ├─ rust (clippy + test + 一致性) ────┤
 #          ├─ extras (文档 / 密钥 / AI 样例) ───┤
-#          ├─ benchmark ────────────────────────┘
-#          └─ standalone (模板搬出仓库的预演，还不是必过项，gate 不等它)
+#          ├─ standalone (模板搬出仓库预演) ────┤
+#          └─ benchmark ────────────────────────┘
 #
 #   test / e2e **不等 build**：它们各自只需要自己那棵依赖子树的产物，
 #   等全量 build 反而是净亏（run 31945480551：build 318s，最慢 test lane 504s，
@@ -34,7 +34,6 @@ name: CI Template (Reusable)
 # 分支保护只需要挂一个 required status check：`gate`。
 # 它 needs 上面所有 job，任何一个不是 success/skipped 就红。
 # 新增 job 时**必须**同步加进 gate 的 needs 和断言列表，否则新门禁形同虚设。
-# 唯一的例外是 standalone，原因写在它的 job 上。
 #
 # 第三方 action 一律钉 commit SHA（尾注 `# vX` 供 Dependabot 识别）。
 # tag 可以被强推，一次上游账号失陷就能拿到本仓库 CI 的 secrets 与 id-token。
@@ -979,10 +978,11 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # test-integration：要 Docker 的集成用例。rx-collaboration 与模板的订单包有这个 target：每个 *.integration.spec.ts
-  # 起自己的一次性 supabase/postgres 容器、经安装清单装平台 SQL 与产品迁移；命令契约用例另起 PgBouncer 与加载
-  # Edge Function 产物的 supabase/edge-runtime 容器（产物由 target 的 dependsOn build-edge 建，build-edge 再 dependsOn ^build）。
-  # 两个包的 vitest.config 都把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
+  # test-integration：要 Docker 的集成用例。rx-collaboration 与模板的订单包、商城服务（rx-admin-template/packages/ 下的 orders
+  # 与 shop-server）有这个 target：每个 *.integration.spec.ts 起自己的一次性 supabase/postgres 容器、经安装清单装平台 SQL 与
+  # 产品迁移，商城的迁移由模板的两个包自己装上；协作包的命令契约用例另起 PgBouncer 与加载 Edge Function 产物的
+  # supabase/edge-runtime 容器（产物由 target 的 dependsOn build-edge 建，build-edge 再 dependsOn ^build）。
+  # 三个包的 vitest.config 都把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
   #
   # 单开 job 而不是并进 test lane：ubuntu-latest 自带 Docker，但镜像要先拉（supabase/postgres 一份就近 1 GB），
   # 用例按文件串行（vitest.integration.config.mts 的 fileParallelism: false），装进 LPT 装箱只会拖长某条 lane。
@@ -1698,18 +1698,19 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # 管理台模板要搬到自己的仓库（rx-admin-template 的拆分计划 T26）：把它已提交的文件复制到仓库外，用平台打出来的 tgz 安装，
-  # 改写路径后跑 lint、类型检查、构建与单测。平台包的内容、声明文件或 exports 改得让模板装不上、编译不过时，这里先红。
+  # 改写路径后跑 lint、类型检查、构建与单测，再在同一份上跑真 PostgreSQL 上的集成用例，与带 @edge 标签的那组全栈用例（只跑 React
+  # 一端，Node 与 Edge 两种命令入口各一遍）。平台包的内容、声明文件或 exports 改得让模板装不上、编译不过、跑不起来时，这里先红。
+  # 没跑的目标逐条列在 rx-admin-template/scripts/standalone/pending.json，job summary 里也有。
   #
-  # 还不是必过项：有几项检查等 T14 合入才跑得了（逐条列在 rx-admin-template/scripts/standalone/pending.json，job summary 里也有），
-  # 改写规则也会在它合入时跟着改。continue-on-error 让它红了看得见，但不拦合并，不让 main 的整轮运行算失败
-  # （nx-set-shas 拿最近一次成功的运行当比较的起点）；main 上的发布仍要等它跑完。T14 合入之后去掉它，加进 gate。
+  # 与 integration、admin-edge 跑的是同一批用例，不是重复：那两个用工作区里的源码与产物，这里用的是装好的包。
   standalone:
     name: standalone
     needs: setup
     if: needs.setup.outputs.has_standalone == 'true'
-    continue-on-error: true
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 有构建缓存时估计 25～30 分钟：检查约 5 分钟，集成用例与两遍冒烟都要起数据库，冒烟前还要构建几个应用。
+    # 没有缓存时平台包全部重建，再多十来分钟
+    timeout-minutes: 60
     env:
       NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
     steps:
@@ -1718,9 +1719,11 @@ jobs:
           filter: tree:0
       - uses: ./.github/actions/setup-workspace
         with:
-          # 全部平台包的产物，加上副本自己的一份 node_modules 与四个应用的产物
+          # 全部平台包的产物、副本自己的一份 node_modules 与各个应用的产物，加上一次性栈的镜像
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
+      # 副本里装的 Playwright 与这里同一个版本（检查时按锁文件核对），用的就是这份浏览器
+      - uses: ./.github/actions/playwright-chromium
 
       # 打协作包时拿发布标签里的平台源码比对；--no-filter 的原因见 extras 的同名步骤
       - name: Fetch release tags
@@ -1730,8 +1733,27 @@ jobs:
       - name: Pack platform packages
         run: pnpm pack:platform --out="$RUNNER_TEMP/platform"
 
+      # 起库的用例有自己的时限，测试服务要在 90 秒内就绪，拉镜像的时间不能算进去。前两个与夹具里的常量一致
+      # （scripts/ci/standalone-job.spec.mjs 核对），其余是冒烟那个栈的
+      - name: Pull container images
+        run: |
+          set -euo pipefail
+          docker pull -q supabase/postgres:17.6.1.136
+          docker pull -q supabase/edge-runtime:v1.74.0
+          docker compose -f docker/docker-compose.ci.yml pull -q
+
       - name: Install and check the template outside the workspace
-        run: pnpm exec nx run rx-admin-template:standalone-check --platform="$RUNNER_TEMP/platform"
+        run: pnpm exec nx run rx-admin-template:standalone-check --platform="$RUNNER_TEMP/platform" --results="$RUNNER_TEMP/standalone-results"
+
+      # 副本跑完就删，失败用例的截图、trace 与页面快照另外留在这里
+      - name: Upload results on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: standalone-e2e
+          path: ${{ runner.temp }}/standalone-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
   # benchmarks/scripts/search-ci.mjs 自己起 vite dev server 再用 Playwright 驱动页面，
@@ -1964,6 +1986,7 @@ jobs:
         sql,
         e2e,
         admin-edge,
+        standalone,
         rust,
         extras,
         benchmark,
@@ -2005,6 +2028,7 @@ jobs:
           check sql          "${{ needs.sql.result }}"
           check e2e          "${{ needs.e2e.result }}"
           check admin-edge   "${{ needs.admin-edge.result }}" "${{ needs.setup.outputs.has_admin_edge }}"
+          check standalone   "${{ needs.standalone.result }}" "${{ needs.setup.outputs.has_standalone }}"
           check rust         "${{ needs.rust.result }}"
           check extras       "${{ needs.extras.result }}"
           check benchmark    "${{ needs.benchmark.result }}"
@@ -2025,7 +2049,7 @@ jobs:
           # run-many 模式（手动或强制全量）下，每一类 job 都必然有项目可跑。
           # 任何一个 has_* 为 false 都只可能是项目图或过滤条件出了问题。
           if [ "${{ needs.setup.outputs.run_mode }}" = "run-many" ]; then
-            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_sql has_e2e has_admin_edge has_rust has_extras; do
+            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_sql has_e2e has_admin_edge has_standalone has_rust has_extras; do
               case "$flag" in
                 has_checks) value="${{ needs.setup.outputs.has_checks }}" ;;
                 has_builds) value="${{ needs.setup.outputs.has_builds }}" ;;
@@ -2036,6 +2060,7 @@ jobs:
                 has_sql) value="${{ needs.setup.outputs.has_sql }}" ;;
                 has_e2e) value="${{ needs.setup.outputs.has_e2e }}" ;;
                 has_admin_edge) value="${{ needs.setup.outputs.has_admin_edge }}" ;;
+                has_standalone) value="${{ needs.setup.outputs.has_standalone }}" ;;
                 has_rust) value="${{ needs.setup.outputs.has_rust }}" ;;
                 has_extras) value="${{ needs.setup.outputs.has_extras }}" ;;
               esac

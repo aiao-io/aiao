@@ -181,6 +181,13 @@ describe('反例：每一种都要变红', () => {
     assert.match(problems(files)[0], /project\.json：\{workspaceRoot\}\/scripts\/audit 不在新仓库里/);
   });
 
+  it('冒烟的前置构建少了一项，或者写到别处：托管的目录是空的，用例要跑到最后才会红', () => {
+    const project = 'apps/fullstack-e2e/project.json';
+    const found = problems(edited(project, '"rx-admin-template-react",', ''));
+    assert.equal(found.length, 1, found.join('；'));
+    assert.match(found[0], /e2e-app\.mjs：托管 dist\/apps\/rx-admin-template-react-e2e/);
+  });
+
   it('切换清单登记的引用在改写之前一处都没命中：清单或扫描过时了，改完为零说明不了什么', () => {
     const atSwitch = [{ file: 'apps/react/vite.config.mts', kind: 'packages/*', count: 1, task: 'T32' }];
     const only = files => new Map([...files].filter(([file]) => file === atSwitch[0].file));

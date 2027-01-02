@@ -4,12 +4,16 @@ import { test } from 'node:test';
 import { carriedFiles, rootConfigFiles } from '../../rx-admin-template/scripts/standalone/root-config.mjs';
 
 /**
- * 模板的独立安装检查（`standalone-check`，拆分计划 T26）在 CI 里单开一个 job：setup 按任务级 affected 判断要不要跑，job 先打平台包再检查。
- * 它还不是必过项，漏接一处不会让任何检查变红，只是再也不跑。
+ * 模板的独立安装检查（`standalone-check`，拆分计划 T26）在 CI 里单开一个 job：setup 按任务级 affected 判断要不要跑，job 准备好浏览器、平台包与
+ * 镜像再检查，gate 把它算进必过项（gate 的取值在 admin-edge-job.spec.mjs 里逐种跑过）。
  */
 const read = file => readFile(new URL(`../../${file}`, import.meta.url), 'utf8');
 const workflow = await read('.github/workflows/ci-template.yml');
 const project = JSON.parse(await read('rx-admin-template/project.json'));
+/** 检查的命令与失败时留下用例结果的目录。 */
+const results = '$RUNNER_TEMP/standalone-results';
+const check =
+  'pnpm exec nx run rx-admin-template:standalone-check --platform="$RUNNER_TEMP/platform" --results="' + results + '"';
 
 /** 顶层 job 的正文：从 `  <name>:` 到下一个顶层 job 之前。 */
 const jobBlock = name => {
@@ -32,24 +36,56 @@ test('setup 按任务级 affected 判断要不要跑，写进 job 输出与运�
   assert.match(setup, /\| standalone-check \| \$\(jq -r 'length' <<<"\$STANDALONE_JSON"\) \|/);
 });
 
-test('job 先取发布标签、打平台包，再拿打好的包检查', () => {
+/** 某个 step（`      - ` 开头的一块）里含 `marker` 的那一个。 */
+const stepWith = (job, marker) => {
+  const step = job.split(/^ {6}- /m).find(block => block.includes(marker));
+  assert.ok(step, `缺少含 ${marker} 的步骤`);
+  return step;
+};
+
+test('job 先装浏览器、取发布标签、打平台包、拉镜像，再拿打好的包检查', () => {
   const job = jobBlock('standalone');
   assert.match(job, /^ {4}if: needs\.setup\.outputs\.has_standalone == 'true'$/m);
+  assert.match(job, /^ {4}runs-on: ubuntu-latest$/m, '集成用例与冒烟要 Docker');
   const steps = [
+    'uses: ./.github/actions/playwright-chromium',
     "git fetch --no-tags --no-filter --depth=1 origin '+refs/tags/v*:refs/tags/v*'",
     'pnpm pack:platform --out="$RUNNER_TEMP/platform"',
-    'pnpm exec nx run rx-admin-template:standalone-check --platform="$RUNNER_TEMP/platform"'
+    'docker pull -q',
+    check
   ].map(step => job.indexOf(step));
   assert.ok(!steps.includes(-1), `缺步骤，各步的位置：${steps}`);
   assert.deepEqual(
     steps,
     steps.toSorted((a, b) => a - b)
   );
+  assert.doesNotMatch(job, /--without-docker/, 'CI 上要跑全部');
 });
 
-test('还不是必过项：红了看得见，但不让整轮运行失败，gate 也不等它', () => {
-  assert.match(jobBlock('standalone'), /^ {4}continue-on-error: true$/m);
-  assert.doesNotMatch(jobBlock('gate'), /standalone/);
+test('副本里的用例要的镜像都先拉好：测试服务与起库的用例各有时限，拉镜像的时间不能算进去', async () => {
+  const pull = stepWith(jobBlock('standalone'), 'docker pull -q');
+  const sources = await Promise.all(
+    ['test-database.testing.ts', 'edge-fixture.ts'].map(file => read(`packages/rx-collaboration/src/server/${file}`))
+  );
+  const images = sources.map(source => source.match(/\b\w*[iI]mage = '([^']+)'/)[1]);
+  for (const image of images) assert.ok(pull.includes(`docker pull -q ${image}`), `没有预拉 ${image}`);
+  assert.match(pull, /docker compose -f docker\/docker-compose\.ci\.yml pull -q$/m);
+});
+
+test('失败时留下冒烟的用例结果：副本跑完就删', () => {
+  const upload = stepWith(jobBlock('standalone'), 'actions/upload-artifact@');
+  assert.match(upload, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
+  assert.match(upload, /^ {10}path: \$\{\{ runner\.temp \}\}\/standalone-results$/m);
+  assert.match(upload, /^ {10}if-no-files-found: ignore$/m, '没跑到冒烟就红时，目录还没有');
+});
+
+test('是必过项：红了让整轮失败，gate 等它，文件头的依赖图里也画出它', () => {
+  assert.doesNotMatch(jobBlock('standalone'), /continue-on-error/);
+  const needs = jobBlock('gate').match(/^ {4}needs:\s+\[([^\]]+)\]$/m)[1];
+  assert.ok(needs.split(/,\s*/).includes('standalone'), 'gate 的 needs 里没有 standalone');
+  const header = workflow.slice(0, workflow.indexOf('\non:'));
+  assert.match(header, /^# {10}├─ standalone\b.*┤$/m);
+  assert.doesNotMatch(header, /例外是 standalone|不是必过项/);
 });
 
 test('从仓库根带走的文件、照着改写的根配置，改了都会触发这项检查', () => {

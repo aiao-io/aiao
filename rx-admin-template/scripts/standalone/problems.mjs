@@ -3,6 +3,7 @@ import { boundaryProblems, isScanned, referencesIn } from '../check-boundary.mjs
 import { sourceCondition } from './detach.mjs';
 import { product, productPrefix } from './hoist.mjs';
 import { holds, linkProblems } from './links.mjs';
+import { runtimeProblems } from './runtime.mjs';
 
 /** 不是引用的：忽略规则、第三方补丁，以及另行核对的 pnpm 配置与锁文件。 */
 const notReferences = /^(?:\.(?:git|prettier)ignore|patches\/.*|pnpm-(?:lock|workspace)\.yaml)$/;
@@ -114,6 +115,7 @@ export function treeProblems(files, { outside, packages, source, entries, allowl
     ...conditionProblems(texts),
     ...overrideProblems(files.get('pnpm-workspace.yaml'), packages),
     ...dependencyProblems(files, packages),
-    ...linkProblems(files, source)
+    ...linkProblems(files, source),
+    ...runtimeProblems(files)
   ];
 }

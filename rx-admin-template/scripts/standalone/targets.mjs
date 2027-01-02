@@ -25,10 +25,10 @@ export function lostTargets(before, after) {
 const matches = (pattern, name) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern);
 
 /**
- * 每个目标都要有下落：跑了，登记在等别的任务（`targets`），或者写明不在这一步（`excluded`）。
+ * 每个目标都要有下落：在某一批里会跑到，登记在等别的任务（`targets`），或者写明不在这一步（`excluded`）。
  *
  * @param {Projects} projects 副本的项目
- * @param {Set<string>} ran 跑了的目标，`项目:目标`
+ * @param {Set<string>} ran 各批会跑到的目标，`项目:目标`
  * @param {import('./pending.mjs').Pending} pending
  * @returns {string[]}
  */

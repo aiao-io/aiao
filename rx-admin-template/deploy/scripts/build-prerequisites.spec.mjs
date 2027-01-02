@@ -98,8 +98,8 @@ it('会部署协作函数的目标都先打好函数：部署只复制，漏了�
 });
 
 it('会部署或启动商城服务的目标都先构建它', () => {
-  // `deploy-test` 只用函数目录的名字核对 nginx，不读里面的产物
-  const needed = targetsThat(usesShopServer).filter(name => name !== 'deploy-test');
+  // 这两个不读里面的产物：`deploy-test` 用函数目录的名字核对 nginx，`standalone-test` 核对改写之后它落在哪里
+  const needed = targetsThat(usesShopServer).filter(name => !['deploy-test', 'standalone-test'].includes(name));
   assert.deepEqual(needed.sort(), ['deploy-local', 'dev-shop', 'dev-test', 'failure-drill', 'rollback-drill']);
   assert.deepEqual(withoutTask('build', needed, 'rx-admin-template-shop-server'), []);
 });

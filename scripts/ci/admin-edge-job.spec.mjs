@@ -114,14 +114,19 @@ function gate(round = {}) {
   return { ok: status === 0, output: stdout + stderr };
 }
 
-test('gate：全部通过时绿；与这次改动无关、没有要跑时，admin-edge 跳过也绿', () => {
+test('gate：全部通过时绿；与这次改动无关、没有要跑时，admin-edge 与 standalone 跳过也绿', () => {
   const passed = gate();
   assert.ok(passed.ok, passed.output);
-  const skipped = gate({ 'setup.outputs.has_admin_edge': 'false', 'admin-edge.result': 'skipped' });
-  assert.ok(skipped.ok, skipped.output);
+  for (const job of ['admin-edge', 'standalone']) {
+    const skipped = gate({
+      [`setup.outputs.has_${job.replace('-', '_')}`]: 'false',
+      [`${job}.result`]: 'skipped'
+    });
+    assert.ok(skipped.ok, skipped.output);
+  }
 });
 
-for (const job of ['admin-edge', 'integration']) {
+for (const job of ['admin-edge', 'integration', 'standalone']) {
   const flag = `setup.outputs.has_${job.replace('-', '_')}`;
   for (const result of ['failure', 'cancelled'])
     test(`gate：${job} 是 ${result} 时红`, () => {

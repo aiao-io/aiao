@@ -216,6 +216,7 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-model/src/index.ts',
     'packages/utils/src/index.ts',
     'scripts/audit/collaboration-consumer.mjs',
+    'scripts/audit/lib/directory-snapshot.mjs',
     'scripts/audit/lib/release-tarballs.mjs'
   ];
   const others = [
@@ -249,6 +250,7 @@ test('模板的独立安装检查：模板、它用到的平台包、打包与�
     'packages/rx-collaboration/scripts/package-manifest.mjs',
     ...[...packedPlatformSql.map(file => `sql/${file}`), ...packedStackFiles].map(file => `docker/${file}`),
     'scripts/pack-platform.mjs',
+    'scripts/audit/lib/directory-snapshot.mjs',
     'scripts/audit/lib/package-discovery.mjs',
     'scripts/audit/link-release-peers.mjs'
   ];
