@@ -12,7 +12,7 @@ import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
 import { useAiaoRx } from '@aiao/rx-react';
 import { act, cleanup, render } from '@testing-library/react';
 import { StrictMode, type ReactNode } from 'react';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, createMemoryRouter, RouterProvider, type RouteObject } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collaborationLabels } from '../entities/collaboration-labels';
 import { WORKBENCH_SCHEMA_VERSION } from '../entities/workbench-entities';
@@ -92,18 +92,22 @@ function EntityProbe() {
   return <p data-testid='entity-probe'>{useAiaoRx().config.dbName}</p>;
 }
 
-/** 在数据路由里渲染工作台布局（任意地址都落到它，`useBlocker` 需要数据路由），`wrap` 可再包一层（严格模式）。 */
+/** 任意地址都落到工作台布局。 */
+const routes: RouteObject[] = [
+  {
+    path: '*',
+    element: <SpacePage />,
+    children: [{ path: '*', element: <EntityProbe /> }]
+  }
+];
+
+/** 在数据路由里渲染工作台布局（`useBlocker` 需要数据路由），`wrap` 可再包一层（严格模式）。 */
 function page(path = '/entities', wrap: (node: ReactNode) => ReactNode = node => node) {
-  const router = createMemoryRouter(
-    [
-      {
-        path: '*',
-        element: <SpacePage />,
-        children: [{ path: '*', element: <EntityProbe /> }]
-      }
-    ],
-    { initialEntries: [path] }
-  );
+  return pageIn(createMemoryRouter(routes, { initialEntries: [path] }), wrap);
+}
+
+/** 同上，用给出的路由。 */
+function pageIn(router: ReturnType<typeof createMemoryRouter>, wrap: (node: ReactNode) => ReactNode = node => node) {
   return render(
     wrap(
       <I18nProvider value={mocks.shell.i18n}>
@@ -404,6 +408,34 @@ describe('工作台布局接线（ADMIN-US-237）', () => {
     // 分支页已交付（ADMIN-US-253）：不再替换成第一段
     await act(async () => route.navigate('/branches'));
     expect(route.current().section).toBe('branches');
+  });
+
+  it('路由到了新地址、还没告诉协作界面时又请求一次同一个地址：历史只多一条，后退一次就回到原来的页签（三端同名用例）', async () => {
+    window.history.replaceState(null, '', '/pull/p1?tab=files');
+    const router = createBrowserRouter(routes);
+    const push = vi.spyOn(window.history, 'pushState');
+    try {
+      pageIn(router);
+      const { route } = lastMount().options;
+      const behind: string[] = [];
+      const stop = router.subscribe(({ location }) => {
+        if (location.search !== '?tab=commits') return;
+        stop();
+        behind.push(route.current().search);
+        route.navigate('/pull/p1?tab=commits');
+      });
+      await act(async () => route.navigate('/pull/p1?tab=commits'));
+      expect(behind).toEqual(['?tab=files']);
+      expect(route.current().search).toBe('?tab=commits');
+      expect(push).toHaveBeenCalledTimes(1);
+      await act(async () => window.history.back());
+      await vi.waitFor(() => expect(route.current().search).toBe('?tab=files'));
+    } finally {
+      push.mockRestore();
+      cleanup();
+      router.dispose();
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('「我的修改」页的页签用路径（/my-changes/history，2026-12-11），要定位的版本写在查询里（ADMIN-US-276）：切页签与只换版本都通知协作界面按新地址重绘；地址不变不再通知', async () => {
