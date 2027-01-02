@@ -10,6 +10,7 @@
         "dev-dashboard",
         "dev-shop",
         "dev-ports",
+        "dev-stack",
         "build-deps",
         "watch-deps",
         "schema-manifest",
@@ -28,25 +29,25 @@
     },
     {
       "targets": [
-        "dev-stack",
-        "deploy-local",
-        "migration-check",
-        "retention-check",
-        "rollback-drill",
         "local-up",
-        "rollback-local",
-        "e2e-deployed",
-        "e2e-local",
-        "e2e-hosted",
-        "migration-schema-check",
+        "migration-check",
+        "deploy-local",
         "failure-drill",
         "env-check",
-        "hosted-secrets-check",
+        "e2e-local",
+        "e2e-deployed",
+        "retention-check",
         "monitor-drill",
+        "rollback-drill",
+        "rollback-local",
         "backup-drill",
         "collect-evidence"
       ],
-      "reason": "起本机部署栈、要在上面先发布一次，或对着部署好的地址跑，归 T27 的整体预演"
+      "reason": "要起本机部署栈，先发布一次再对着部署地址跑，不放进每个 PR 都要过的这道检查：由 .github/workflows/standalone-rehearsal.yml 在同样的副本里按部署验收的次序跑，误授权演练与 React 一端的全部全栈用例也在那里"
+    },
+    {
+      "targets": ["e2e-hosted", "hosted-secrets-check", "migration-schema-check"],
+      "reason": "查的是托管环境里的一次发布：要三端的 HTTPS 站点、线上的 Supabase 项目与 staging 的结构导出，CI 上都没有，按部署手册手动跑；判断对错的部分由 deploy-test 里的单测覆盖"
     }
   ],
   "targets": [],

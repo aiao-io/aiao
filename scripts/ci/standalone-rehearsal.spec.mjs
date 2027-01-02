@@ -200,3 +200,19 @@ test('每一片都留下用例报告，好与 PR 上同名的那份对数目；�
   assert.match(results, /^ {10}name: playwright-\$\{\{ matrix\.key \}\}$/m);
   assert.match(results, /^ {10}path: \$\{\{ env\.COPY \}\}\/apps\/fullstack-e2e\/test-results$/m);
 });
+
+test('独立安装检查登记成「由预演跑」的目标，预演里真的有；不在这一步的条目都不再等别的任务', async () => {
+  const { excluded } = JSON.parse(await read('rx-admin-template/scripts/standalone/pending.json'));
+  const waiting = excluded.filter(({ reason }) => /\bT\d+\b/.test(reason));
+  assert.deepEqual(waiting, [], '等别的任务的写在 tests 与 targets 里，做完会提醒删掉');
+
+  const rehearsed = excluded.filter(({ reason }) => reason.includes(rehearsalFile)).flatMap(({ targets }) => targets);
+  assert.ok(rehearsed.includes('deploy-local'), '部署验收的目标没有写明在哪里跑');
+  // 工作流里没有单独一步，由另一个目标的脚本调用
+  const calledBy = { 'rollback-local': 'rollback-drill', 'e2e-deployed': 'e2e-local' };
+  const commands = jobBlock(acceptance, 'deploy');
+  const absent = rehearsed.filter(
+    target => !commands.includes(`nx run rx-admin-template:${calledBy[target] ?? target} `)
+  );
+  assert.deepEqual(absent, []);
+});
