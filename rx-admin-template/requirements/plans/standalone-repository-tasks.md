@@ -323,11 +323,11 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T27 完整预演一次**
 
 - 在临时的 git 仓库里走一遍 T31～T33，不推到新仓库；再用装好的克隆跑部署验收、误授权演练、一端的全栈用例与开发环境。后面这几项要 Docker，在本仓库的 Actions 上跑，不在开发机上跑。0.1.0 还没发布，平台包用 T23 打出的 tgz。目的是找出漏掉的文件与配置。
-- T26 的脚本照建仓的几步走。`check.mjs --out=<空目录>` 写出一个 git 仓库，导入、提升、断开平台源码、文档与链接各一个提交。`--prepare=<空目录>` 再把锁文件按新仓库的依赖裁好、单独提交，克隆到旁边，用冻结的锁文件装好留下，别的演练在克隆里接着跑。独立安装检查走同一条路，所以碰模板的 PR 都会验证克隆之后装得上。
+- T26 的脚本照建仓的几步走。`check.mjs --out=<空目录>` 写出一个 git 仓库，导入、提升、断开平台源码、文档与链接各一个提交。这几个提交记在跑脚本的人的 git 身份名下，没有设置就停下：合进新仓库之后不许强推，作者改不掉。`--prepare=<空目录>` 再把锁文件按新仓库的依赖裁好、单独提交，克隆到旁边，用冻结的锁文件装好留下，别的演练在克隆里接着跑。独立安装检查走同一条路，所以碰模板的 PR 都会验证克隆之后装得上。
 - 协作包的 tgz 已经照 T32 的做法放在 `vendor/` 里提交，`vendor/README.md` 记着来源提交与 sha256。其余 `@aiao/*` 在预演里指到仓库旁边的 `platform/`，换成 npm 上的正式版是 T32 的事。
 - README 与 AGENTS 的成品写给新仓库的读者，放在 `scripts/standalone/added/`，由脚本写入。旁边登记着它们照着哪一版写的，源文件变了而成品没有更新，脚本停下，`standalone-test` 也变红。部署手册、用户端说明、需求约定与自定义页面计划现在还照着做，里面的产品目录名与 `pnpm -C` 由规则去掉，留下一处就报出。`requirements/` 里的历史记录写的是当时的路径，不改；代码扫描登记的说明与它的规则一起留给 T33。
 - `check-boundary.mjs` 在新仓库里只查有没有路径离开仓库，代码、配置与 Markdown 链接都查，链接的目标恰好存在也算。精简版同样放在 `added/`，扫描代码的 `boundary/references.mjs` 与 `boundary/path-expressions.mjs` 原样带走，两份清单不带；`boundary-check`、`boundary-test` 两个目标还在根项目的 `test` 里。
-- 模板目录之外的每个文件都写明了去向。带走的与照着改写的在 `scripts/standalone/root-config.mjs`；留给 T29、T33、T34 在新仓库里写的，和不带的连同原因，在本仓库的 [template-root-files.mjs](../../../scripts/ci/template-root-files.mjs)。没登记的文件、已经没有文件的条目都报错。核对由每个 PR 都跑的 `pnpm test-scripts` 做，不放在独立安装检查里：加一个根文件选不中那道检查，要到下一个碰模板的 PR 才会红。
+- 模板目录之外的每个文件都写明了去向。带走的与照着改写的在 `scripts/standalone/root-config.mjs`；留给 T29、T33、T34 在新仓库里写的，和不带的连同原因，在本仓库的 [template-root-files.mjs](../../../scripts/ci/template-root-files.mjs)。没登记的文件、已经没有文件的条目都报错；登记成一整个目录的，里面新增的不报，`scripts/audit`、工作流与组合动作就是这样，给模板的 CI 加在那里的要自己登记。核对由每个 PR 都跑的 `pnpm test-scripts` 做，不放在独立安装检查里：加一个根文件选不中那道检查，要到下一个碰模板的 PR 才会红。
 - 完成标准：至少一端的全栈用例全绿；需要从根目录带走的文件清单齐全；[附录](#附录路径改写)里的改写都能由脚本重复执行。
 
 ### 阶段 6：发布 0.1.0
@@ -394,13 +394,14 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T34 CI、版本检查与部署验收**
 
 - 保留现有的 32 个 e2e 分片、三端比对与重试报告，也要带上「只跑受影响的」那套选择逻辑和「PR 已跑过同样内容就跳过」的判断，否则每个 PR 与每次合并都要跑 700 多分钟。`ci.yml` 照着 `ci-template.yml` 里模板用到的几段另写，不从它裁剪。
-- 要照着写的文件都登记在 [template-root-files.mjs](../../../scripts/ci/template-root-files.mjs) 里归 T34 的几组：五个组合动作、部署验收、Edge 模式的一组用例与它们的接线用例，CodeQL、依赖审查、Dependabot 与动作固定到提交号的检查，issue 与 PR 的模板，`scripts/ci` 里分片、选择、复用结果与重试报告的脚本。重试报告的用例要跑 `scripts/ci/__fixtures__/flaky-e2e` 里的假用例，最容易漏。
+- 要照着写的文件都登记在 [template-root-files.mjs](../../../scripts/ci/template-root-files.mjs) 里归 T34 的几组：五个组合动作、部署验收、Edge 模式的一组用例与它们的接线用例，集成任务的接线用例，CodeQL、依赖审查、Dependabot 与动作固定到提交号的检查，issue 与 PR 的模板，`scripts/ci` 里分片、选择、复用结果与重试报告的脚本，和改哪些文件会选中哪些任务的用例。重试报告的用例要跑 `scripts/ci/__fixtures__/flaky-e2e` 里的假用例，最容易漏。
 - 搬的时候要改的几处，前两处漏了不报错：
-  - `select-run-mode.mjs` 的几条正则把目录写成 `rx-admin-template\/`，搜 `rx-admin-template/` 找不到它们。漏改的话，改界面的 PR 会悄悄跳过英文分片。
+  - `select-run-mode.mjs` 的几条正则把目录写成 `rx-admin-template\/`，搜 `rx-admin-template/` 找不到它们。漏改的话，改界面的 PR 会悄悄跳过英文分片。`englishRelevant` 里按 `packages/rx-collaboration`、`packages/rx-admin*` 等源码路径判断的两条在新仓库永远命中不到，换成 `vendor/` 里的协作包文件（如 `/^vendor\/.+\.tgz$/`）；漏改的话，升级平台包的 PR 会悄悄跳过英文分片。
   - `verified-e2e.mjs` 按工作流的文件名 `pr.yml` 找 PR 上的运行，换了文件名就永远找不到可以复用的结果。
   - 预先拉镜像的步骤读 `docker/docker-compose.ci.yml`，改读装好的协作包里的那一份。
 - 产品根提到仓库根后，根项目会把工作流、根文档也算作自己的文件。会触发全栈用例的输入里，脚本已经把它们与只管格式的配置排除掉（[附录](#附录路径改写)）。改 `eslint.config.mjs`、`.gitignore` 或锁文件仍会选中全部用例，先接受，靠 Dependabot 分组减少次数。
 - CI 要逐条核对 `dependsOn` 与 `implicitDependencies` 点名的项目和目标都在（见 T32），照独立安装检查里 `targets.mjs` 的那一段写。
+- 照着写来的 `scripts/ci`、`scripts/audit` 与 `scripts/commit-lint` 的用例，要在根 `project.json` 里加一个目标跑它们（`node --test "scripts/ci/*.spec.mjs" "scripts/audit/*.spec.mjs" scripts/commit-lint.spec.mjs`，aiao-media 也是这样做的），并进根项目的 `test`。本仓库靠根项目的 `test-scripts` 跑它们，那个目标不带过去；漏了不报错，用例放在那里却从不执行。
 - 带上集成用例的任务（要 Docker，预拉夹具镜像），并入 `gate`。
 - 照 aiao-media 带上 CodeQL、依赖审查与 Dependabot 配置。`@aiao/*` 合成一组，忽略 PGlite 与 sqlite-wasm。
 - 版本检查：全部 `@aiao/*` 是同一个版本，协作包文件名里的版本与它相同，未发布的包拒收。
