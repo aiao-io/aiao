@@ -234,12 +234,30 @@ test('开发环境没起来或用不了时，留下那几页的 trace 与各容�
   assert.ok(limitOf(stepNamed(dev, devStart), 8) < limitOf(dev, 4));
 });
 
-test('独立安装检查登记成「由预演跑」的目标，预演里真的有；不在这一步的条目都不再等别的任务', async () => {
+/** 模板产品根上的一个目标，连同它依赖的、也在产品根上的目标；应用的 `serve` 在别的项目里，只记名字。 */
+function startedBy(targets, target) {
+  const own = targets[target].dependsOn ?? [];
+  const names = own.filter(item => !item.projects).map(item => item.target ?? item);
+  const serves = own.filter(item => item.target === 'serve').map(item => item.target);
+  return new Set([target, ...serves, ...names.flatMap(name => [...startedBy(targets, name)])]);
+}
+
+test('独立安装检查登记成「由预演起一次」的启动命令，就是 README 的启动命令带起来的那些与停栈', async () => {
+  const { excluded } = JSON.parse(await read('rx-admin-template/scripts/standalone/pending.json'));
+  const { targets } = JSON.parse(await read('rx-admin-template/project.json'));
+  const registered = excluded.filter(({ reason }) => reason.includes(`${rehearsalFile} 的 dev `));
+  assert.equal(registered.length, 1);
+  assert.deepEqual(new Set(registered[0].targets), new Set([...startedBy(targets, 'dev'), 'local-down']));
+});
+
+test('独立安装检查登记成「由预演跑」的检查，预演里真的有；不在这一步的条目都不再等别的任务', async () => {
   const { excluded } = JSON.parse(await read('rx-admin-template/scripts/standalone/pending.json'));
   const waiting = excluded.filter(({ reason }) => /\bT\d+\b/.test(reason));
   assert.deepEqual(waiting, [], '等别的任务的写在 tests 与 targets 里，做完会提醒删掉');
 
-  const rehearsed = excluded.filter(({ reason }) => reason.includes(rehearsalFile)).flatMap(({ targets }) => targets);
+  const rehearsed = excluded
+    .filter(({ reason }) => reason.includes(rehearsalFile) && !reason.includes(`${rehearsalFile} 的 dev `))
+    .flatMap(({ targets }) => targets);
   assert.ok(rehearsed.includes('deploy-local'), '部署验收的目标没有写明在哪里跑');
   // 工作流里没有单独一步，由另一个目标的脚本调用
   const calledBy = { 'rollback-local': 'rollback-drill', 'e2e-deployed': 'e2e-local' };

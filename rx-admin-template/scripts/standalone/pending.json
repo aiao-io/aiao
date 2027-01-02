@@ -1,23 +1,12 @@
 {
   "excluded": [
     {
-      "targets": [
-        "serve",
-        "serve-static",
-        "preview",
-        "dev",
-        "dev-api",
-        "dev-dashboard",
-        "dev-shop",
-        "dev-ports",
-        "dev-stack",
-        "build-deps",
-        "watch-deps",
-        "schema-manifest",
-        "local-status",
-        "local-down"
-      ],
-      "reason": "启动、停止与生成用的命令，不是检查"
+      "targets": ["serve", "dev", "dev-api", "dev-dashboard", "dev-shop", "dev-ports", "dev-stack", "local-down"],
+      "reason": "启动与停止开发环境用的命令，不是检查，又要起本机的栈：由 .github/workflows/standalone-rehearsal.yml 的 dev 任务在同样的副本里照 README 起一次，登录三端、看用户端，再停栈"
+    },
+    {
+      "targets": ["serve-static", "preview", "build-deps", "watch-deps", "schema-manifest", "local-status"],
+      "reason": "预览、查看状态与生成用的命令，不是检查"
     },
     {
       "targets": ["e2e-ci*"],
