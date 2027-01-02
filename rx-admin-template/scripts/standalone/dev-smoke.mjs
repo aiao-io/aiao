@@ -8,6 +8,7 @@
  * ```
  *
  * 副本由 `check.mjs --prepare` 准备。要 Docker 与 Playwright 的 Chromium，README 列的固定端口都要空着。Docker 容器留着，由调用方停。
+ * 容器与数据卷和 `pnpm nx dev rx-admin-template` 的是同一套：本机的本地栈里有自己的数据时不要跑，它会往里面写一件商品。
  *
  * 地址、账号与写商品的夹具都从副本里取，验证码从它的开发导航读。登录没有用全栈用例的帮手（`e2e/support/session.ts`）：它们只能在
  * Playwright Test 里跑，验证码由夹具服务签出、不发信，还会在页面上打开测试注入点；这里要走的正是用的人走的那一遍。
