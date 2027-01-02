@@ -1709,9 +1709,8 @@ jobs:
     needs: setup
     if: needs.setup.outputs.has_standalone == 'true'
     runs-on: ubuntu-latest
-    # 有构建缓存时估计 25～30 分钟：检查约 5 分钟，集成用例与两遍冒烟都要起数据库，冒烟前还要构建几个应用。
-    # 没有缓存时平台包全部重建，再多十来分钟
-    timeout-minutes: 60
+    # 没有构建缓存时实测 17 分钟：准备与打包 4 分钟，检查 5 分钟，集成用例 3 分钟，两遍冒烟连同构建 5 分钟。留一倍多给慢的机器
+    timeout-minutes: 45
     env:
       NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
     steps:

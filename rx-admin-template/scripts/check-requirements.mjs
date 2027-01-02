@@ -488,6 +488,22 @@ async function checkLinks(documents, errors) {
   }
 }
 
+/** 离开产品目录的本地链接；编码无效的说不出指向哪里，也算。 */
+function leavesProduct(doc, raw, productRoot) {
+  if (EXTERNAL_LINK.test(raw)) return false;
+  const target = decodeLink(raw);
+  if (target === null) return true;
+  return path.relative(productRoot, path.resolve(path.dirname(doc.file), target.split('#')[0])).startsWith('..');
+}
+
+/** 模板文件里的相对链接是占位，离开产品目录的除外：独立安装检查拒绝指不到文件的，同 {@link checkAddresses} 一样要先在这里红。 */
+async function checkTemplateLinks(templates, productRoot, errors) {
+  for (const doc of templates) {
+    const outside = linkTargets(doc).filter(raw => leavesProduct(doc, raw, productRoot));
+    for (const target of outside) await checkLink(doc, target, errors);
+  }
+}
+
 /**
  * 指向 aiao 仓库的地址要写提交号，模板文件也一样。模板还在 aiao 仓库里时，独立安装检查（`standalone-check`）同样拒绝这种地址，但只改需求
  * 文档的 PR 不跑它：这里不查，红的就是之后不相干的 PR。需求之外的文档改了会选中它，不在这里查。
@@ -538,8 +554,9 @@ export async function checkRequirements({
   const markdown = await Promise.all(
     files.map(async file => ({ file, rel: path.relative(requirementsRoot, file), text: await readFile(file, 'utf8') }))
   );
-  // 模板文件里的编号与相对链接是占位，只核对写死的地址
-  const documents = markdown.filter(({ file }) => !file.endsWith('.template.md'));
+  // 模板文件里的编号与产品目录里的相对链接是占位，只核对写死的地址与离开产品目录的链接
+  const isTemplate = ({ file }) => file.endsWith('.template.md');
+  const documents = markdown.filter(doc => !isTemplate(doc));
   const stories = collectDocuments(documents, 'stories', errors);
   const epics = collectDocuments(documents, 'epics', errors);
   const archived = collectDocuments(documents, 'archive', errors);
@@ -574,6 +591,7 @@ export async function checkRequirements({
     if (documents.some(doc => doc.rel === 'decisions.md')) checkArchived(archived, stories, decisions, errors);
   }
   await checkLinks(documents, errors);
+  await checkTemplateLinks(markdown.filter(isTemplate), productRoot, errors);
   checkAddresses(markdown, errors);
   return { errors, counts };
 }

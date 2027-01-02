@@ -12,12 +12,13 @@ const parentOf = entry => `${path.dirname(entry)}/`;
  * 目录也记：里面多一项、少一项，它的修改时间就变，写完又删的文件只在这里留下痕迹。
  *
  * @param {string} directory
- * @returns {Promise<Map<string, string>>} 相对 `directory` 的路径 → 大小与修改时间；目录以 `/` 结尾，`directory` 自己是 `./`
+ * @returns {Promise<Map<string, string>>} 相对 `directory` 的路径（各系统都用 `/` 分隔）→ 大小与修改时间；目录以 `/` 结尾，`directory`
+ *   自己是 `./`
  */
 export async function snapshot(directory) {
   const inside = await readdir(directory, { recursive: true, withFileTypes: true });
   const entries = inside.map(entry => {
-    const relative = path.relative(directory, path.join(entry.parentPath, entry.name));
+    const relative = path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
     return entry.isDirectory() ? `${relative}/` : relative;
   });
   const states = ['./', ...entries].map(async entry => {

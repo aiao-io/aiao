@@ -491,6 +491,25 @@ test('引用式定义与 HTML 标签里的相对链接也要指得到文件，�
   ]);
 });
 
+test('模板文件里的相对链接是占位，离开产品目录的除外：那里没有占位的文件，独立安装检查会拒绝', async t => {
+  const options = await fixture(t);
+  await writeFile(path.join(options.productRoot, '../AGENTS.md'), '# 规范\n');
+  const placeholders = [
+    '[故事](../stories/<domain>/ADMIN-US-XXX-*.md)',
+    '[相关文档](...)',
+    '[规范](../../../AGENTS.md#规范)'
+  ];
+  await options.put('stories/story.template.md', placeholders.join('\n\n'));
+  assert.deepEqual((await checkRequirements(options)).errors, []);
+
+  const outside = '../../../requirements/stories/<domain>/US-XXX-*.md';
+  await options.put('stories/story.template.md', `[平台故事](${outside})\n\n[编码](50%.md)\n`);
+  assert.deepEqual((await checkRequirements(options)).errors, [
+    `stories/story.template.md: 链接目标不存在 → ${outside}`,
+    'stories/story.template.md: 链接目标的百分号编码无效（字面 % 须写成 %25）→ 50%.md'
+  ]);
+});
+
 test('同编号辅助文档没有 frontmatter 且不参与故事统计', async t => {
   const options = await fixture(t);
   await options.put('stories/platform/ADMIN-US-001-evidence.md', '# 验收记录\n');
