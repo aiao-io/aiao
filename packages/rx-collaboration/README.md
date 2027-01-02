@@ -51,7 +51,7 @@
 
 | 变量（Node 服务 / Edge Function）          | 用途                                                                                                                                                                                                                          |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SUPABASE_URL`                             | 命令入口访问 Supabase 的地址（健康检查探测 Auth、读公开目录），也是下发给浏览器的地址。Edge Function 里由平台注入                                                                                                             |
+| `SUPABASE_URL`                             | 命令入口访问 Supabase 的地址（健康检查探测 Auth），也是下发给浏览器的地址。Edge Function 里由平台注入                                                                                                                         |
 | `SUPABASE_ANON_KEY`                        | 公开 anon / publishable key；启动时拒绝 service role key。Edge Function 里由平台注入                                                                                                                                          |
 | `ADMIN_PUBLIC_SUPABASE_URL`                | 可选：只有命令入口访问 Supabase 的地址与浏览器不同（自托管时函数经内部网络访问网关）才设置，作为下发给浏览器的地址                                                                                                            |
 | `SUPABASE_JWKS_URL` / `ADMIN_JWKS_URL`     | 生产：非对称签名密钥的 JWKS 地址（`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`），与下一项**恰好配置一个**                                                                                                                  |
@@ -226,6 +226,8 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
   - 独占的库不要删。装着商城时在用；撤掉商城之后，原来的认领还在里面，以后再装商城照旧按它判定。
   - 宿主模式的库可以留着，也可以在宿主自己的迁移里删：`DROP TABLE IF EXISTS admin_private.catalog_item_ids;`。那里没装过商城的触发器，它一直是空的，没有东西依赖它。以后再装 0.0.33 或更早的包，会重新建一张空的。
 - `exampleMigrations` 还在，固定是空清单，按它筛迁移的写法照样能用；下一个版本删掉。
+- 命令入口的 `GET /catalog/manifest` 与 `GET /catalog/snapshot` 删掉了，现在和不认识的地址一样答复：没带令牌 401，带了令牌 409。用着它们的，自己架一个目录服务，例子是 Admin 模板的 `packages/shop-server`（ADMIN-US-293）；页面先换到新地址，再换这一版的命令入口。
+- `catalog: false` 还能写，不再起作用；下一个版本删掉。
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
 
@@ -469,13 +471,12 @@ RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-
 
 ### 服务自己不验签
 
-服务不能持有签名密钥、令牌要交给别处验时，给出 `verifier`，签名密钥与签发者的环境变量就都不读。没装商城的库另给 `catalog: false`，关掉商品目录的两个接口：
+服务不能持有签名密钥、令牌要交给别处验时，给出 `verifier`，签名密钥与签发者的环境变量就都不读：
 
 ```ts
 import { TokenRejection, collaborationService } from '@aiao/rx-collaboration/server';
 
 const { server, pool } = collaborationService(process.env, {
-  catalog: false,
   verifier: {
     async verify(token) {
       const session = await askPlatform(token);
@@ -954,7 +955,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 - PostgREST 的 `max-rows` 不得小于 500（Supabase 默认 1000）：读取按 500 行一页，不足一页即认为读完。
 - 读取全部不加锁、不写库：投影与读取函数都是 STABLE 的只读查询。PostgREST 或 Realtime 暂不可用时，已解锁的分支照常本地编辑与排队，推送在读取失败时停止并提示，不伪报成功；恢复后按修订号补齐。
 
-Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）、`GET /catalog/manifest` 与 `GET /catalog/snapshot`（公开目录的版本清单与共享快照，根 US-248；Admin 模板已经改用自己的商城服务，这两个之后会删掉，`catalog: false` 照常能写）与 `POST /workspaces/:teamId/:appId/commands`（Admin 专属命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。同一个地址的 `/teams/:teamId/apps/:appId` 之下是平台的命令入口（ADMIN-US-290 阶段 E2）：推送是 `commits`，变更请求的命令在 `pulls` 之下，主干保护是 `workbench/policy`，回执是 `receipts/commits/:operationId` 与 `receipts/pulls/:operationId`。两侧由 `server/composite-handler.ts` 按路径分发。常设扩展只收带 Admin 信息（`meta.admin`）的命令：缺了它的请求，以及 Admin 没有的平台命令（单独改标题、改状态与改指来源的 `edit`、`draft`、`close`、`reopen`、`retarget`）一律被拒绝。
+Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）与 `POST /workspaces/:teamId/:appId/commands`（Admin 专属命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。同一个地址的 `/teams/:teamId/apps/:appId` 之下是平台的命令入口（ADMIN-US-290 阶段 E2）：推送是 `commits`，变更请求的命令在 `pulls` 之下，主干保护是 `workbench/policy`，回执是 `receipts/commits/:operationId` 与 `receipts/pulls/:operationId`。两侧由 `server/composite-handler.ts` 按路径分发。常设扩展只收带 Admin 信息（`meta.admin`）的命令：缺了它的请求，以及 Admin 没有的平台命令（单独改标题、改状态与改指来源的 `edit`、`draft`、`close`、`reopen`、`retarget`）一律被拒绝。
 
 ### 健康检查与错误监控
 

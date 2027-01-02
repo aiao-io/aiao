@@ -44,11 +44,11 @@ INVEST 检查清单:
   - 本机游标落后于清单：照常批读，从游标拉增量（下架的商品由此删掉）；
   - 清单或快照取不到：错误原样抛出，这一轮按暂时连不上处理，本机已有的目录照常显示，不换成别的读法。
   - 登录的调用者照常按自己的身份批读：共享快照是匿名调用者看到的那一份，行级安全与列权限可能不同。
-- **Admin 命令入口**（Node 与 Edge Function 共用）：两个不要求令牌的只读接口，以公开密钥经 PostgREST 读，与访客自己读到的完全相同，不碰服务端密钥；地址用入口自己访问 Supabase 的那一个（`SUPABASE_URL`），不是下发给浏览器的地址。
+- **商城服务**（Node 与 Edge Function 两个入口）：两个不要求令牌的只读接口，以公开密钥经 PostgREST 读，与访客自己读到的完全相同，不碰服务端密钥；地址用服务自己访问 Supabase 的那一个（`SUPABASE_URL`），不是下发给浏览器的地址。
   - `GET /catalog/manifest`：`{ backendId, versions: { 'public:PublishedCatalogItem': <水位> } }`，`Cache-Control: public, max-age=0, s-maxage=30`。
   - `GET /catalog/snapshot?backend=<远端身份>&version=<水位>&limit=<每页行数>`：带着请求里的远端身份批读快照首页（一次请求），答 `{ backendId, version, page }`。地址里有远端身份，远端重建之后同一个版本号是另一个地址。版本与请求的相同时 `public, max-age=31536000, s-maxage=3600, immutable`；请求之后又发布过时交回更新的快照、不缓存（`no-store`）；远端身份不是现在的回 409；参数缺了、多了、写法不规范（版本只认十进制规范写法）或超出范围回 409；上游 5xx、429、连不上或超时（10 秒）回 503 与 `Retry-After: 1`；上游答别的非 2xx（公开密钥不对、函数没部署）按内部错误回 500 并上报。错误都不缓存。
   - 两个地址都带 `Vary: Origin`：共享缓存按来源分开存，不带 Origin 的请求存下的那一份不会交给跨源的浏览器。
-- **模板的商城服务**（2027-01-01 起）：Admin 模板把这两个接口搬进了自己的 `packages/shop-server`（[ADMIN-US-293](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-293-shop-server-in-template.md)），状态、内容与响应头和上面写的一样。Admin 命令入口里的两个留到下一个 PR 删。
+- **接口在哪里**：原来在 Admin 命令入口（协作包）里，2027-01-01 搬到 Admin 模板自己的 `packages/shop-server`（[ADMIN-US-293](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-293-shop-server-in-template.md)），命令入口里的两个随后删掉。命令入口现在把这两个地址当成不认识的：没带令牌 401，带了令牌 409。
 - **用户端**：`app.config.json` 的 `catalogPath`（`/shop-api/catalog`，与公开配置同一个源），访客库的适配器配上 `catalogSnapshotSource(catalogPath)`。离线外壳不接管这两个地址，由 HTTP 缓存处理。
 
 **陈旧与清除。** 清单在 CDN 上最多 30 秒，加上访客自己的定时（60 秒），新上架与改价最晚约 90 秒出现在已打开的页面上；结算由服务端按当前售价裁决，不受影响。同一个版本的快照内容不会变，浏览器可以一直用；共享缓存只存 1 小时，商品下架之后，旧版本的快照地址在 CDN 上最多还能取到 1 小时。快照只有匿名调用者读得到的行与列：PostgREST 按 `anon` 的行级安全与列权限读出，不含内部价格、成员或个人数据。
@@ -58,7 +58,7 @@ INVEST 检查清单:
 ### In Scope
 
 - 适配器的 `publicSnapshot` 选项与读取前的分支，导出 `SupabasePublicSnapshotSource`、`SupabasePublicSnapshotManifest`、`SupabasePublicSnapshot`。
-- Admin 命令入口的两个接口与缓存头，英文词条。
+- 服务端的两个接口与缓存头，英文词条（原来在 Admin 命令入口，现在在商城服务）。
 - 用户端的读取来源、配置项与请求预算用例改数。
 
 ### Out of Scope
@@ -76,9 +76,9 @@ INVEST 检查清单:
 | 3   | 本机游标落后于清单；或清单没有这个实体；或清单的远端身份不是本机绑定的那一个 | 拉取公开目录                                     | 照常批读                                                                                                                                                               | ✅   |
 | 4   | 调用者已登录；或没配置 `publicSnapshot`                                      | 拉取公开分区                                     | 照常批读，不取清单                                                                                                                                                     | ✅   |
 | 5   | 快照的远端身份不符或形状不对；或清单取不到                                   | 拉取公开目录                                     | 前者报 `SupabaseDataError`，后者原样抛出；都不发批读                                                                                                                   | ✅   |
-| 6   | 命令入口装配了公开目录                                                       | 不带令牌 `GET /catalog/manifest`                 | 以公开密钥经入口自己的 Supabase 地址读远端身份与水位；`Cache-Control: public, max-age=0, s-maxage=30`                                                                  | ✅   |
+| 6   | 商城服务在运行                                                               | 不带令牌 `GET /catalog/manifest`                 | 以公开密钥经服务自己的 Supabase 地址读远端身份与水位；`Cache-Control: public, max-age=0, s-maxage=30`                                                                  | ✅   |
 | 7   | 同上                                                                         | `GET /catalog/snapshot?backend=&version=&limit=` | 版本相同时交回快照、浏览器长期缓存、共享缓存 1 小时；版本已前进时交回新的、不缓存；远端身份不对或参数不合规 409；上游不可用 503；上游配置错误 500 并上报；错误都不缓存 | ✅   |
-| 8   | 命令入口没装配公开目录                                                       | 请求这两个地址                                   | 没有这两个接口，照常要求令牌                                                                                                                                           | ✅   |
+| 8   | 协作包的命令入口，写不写 `catalog: false` 都一样                             | 请求这两个地址                                   | 没有这两个接口，和不认识的地址一样答复：没带令牌 401，带了令牌 409                                                                                                     | ✅   |
 | 9   | Storefront 访客                                                              | 第一次打开、重载                                 | 第一次打开：协议探测、远端身份、清单、快照，没有批读；重载：协议探测、清单，没有批读                                                                                   | ✅   |
 | 10  | Storefront 登录的用户，同步过一轮                                            | 登录后重载、结算、回访                           | 访客库每一轮只取清单，不发批读                                                                                                                                         | ✅   |
 | 11  | 清单的版本是负数、小数或不是数字，或清单没有远端身份、版本表                 | 拉取公开目录                                     | 报 `SupabaseDataError`，不当成「没有变化」，不发批读                                                                                                                   | ✅   |
@@ -88,8 +88,8 @@ INVEST 检查清单:
 验收证据：
 
 - AC#1～AC#5、AC#11：`packages/rx-adapter-supabase/src/__tests__/public-snapshot.spec.ts`「公开分区按版本共享快照（US-248）」逐条对应。`pnpm nx run rx-adapter-supabase:test`。
-- AC#6～AC#8：`packages/rx-collaboration/src/server/handler.spec.ts`「公开目录的版本清单与共享快照（US-248）」。`pnpm nx run rx-collaboration:test`。
-- AC#6、AC#7 在商城服务上：`rx-admin-template/packages/shop-server/src/service.spec.ts`「公开目录的版本清单与共享快照（US-248）」，Node 与 Edge 两个入口各一遍。命令入口的接口删掉之后，这两条与 AC#8 由它接替。`pnpm nx run rx-admin-template-shop-server:test`。
+- AC#6、AC#7（接口搬走之后由商城服务接替）：`rx-admin-template/packages/shop-server/src/service.spec.ts`「公开目录的版本清单与共享快照（US-248）」，Node 与 Edge 两个入口各一遍。`pnpm nx run rx-admin-template-shop-server:test`。原来的证据是命令入口 `handler.spec.ts` 里的同名一组，已随接口删掉。
+- AC#8：`packages/rx-collaboration/src/server/runtime.spec.ts`「商城的目录不归协作服务（ADMIN-US-293 AC#1）」，Node、Edge 与还写着 `catalog: false` 的各一遍。`pnpm nx run rx-collaboration:test`。
 - 用户端的读取来源：`rx-admin-template/apps/storefront/src/app/data/catalog-snapshot.spec.ts`；访客库配上它：`storefront.spec.ts`；离线外壳不接管：`offline-shell.spec.ts`。`pnpm nx run rx-admin-template-storefront:test`。
 - AC#9：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`「同步请求预算 · 访客首次打开与重载」。
 - AC#10：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」。
@@ -105,8 +105,7 @@ INVEST 检查清单:
 ## 实现文件
 
 - `packages/rx-adapter-supabase/src/supabase.interface.ts`、`AiaoRxAdapterSupabase.ts` — 选项与读取前的分支
-- `packages/rx-collaboration/src/server/catalog-snapshot.ts`、`handler.ts`、`runtime.ts`、`src/messages.ts` — 两个接口、装配与英文词条
-- `rx-admin-template/packages/shop-server/src/` — 模板自己的两个接口
+- `rx-admin-template/packages/shop-server/src/` — 两个接口、装配与英文词条
 - `rx-admin-template/apps/storefront/src/app/data/catalog-snapshot.ts`、`databases.ts`、`storefront.ts`、`app.config.json`、`app-config.types.ts` — 用户端
 - `rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`、`checkout.spec.ts` — 请求预算
 

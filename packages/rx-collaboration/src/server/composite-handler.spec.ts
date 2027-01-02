@@ -52,7 +52,7 @@ describe('组合入口的分发（ADMIN-US-290 E2，X1）', () => {
         `${prefix}/teams`,
         `${prefix}/workspaces/acme/admin/commands`,
         `${prefix}/config`,
-        `${prefix}/catalog/snapshot?backend=b&version=1`
+        `${prefix}/health?probe=1`
       ])
     ).toEqual([
       'team /teams/acme/apps/admin/commits',
@@ -60,7 +60,7 @@ describe('组合入口的分发（ADMIN-US-290 E2，X1）', () => {
       'team /teams',
       'admin /workspaces/acme/admin/commands',
       'admin /config',
-      'admin /catalog/snapshot?backend=b&version=1'
+      'admin /health?probe=1'
     ]);
   });
 

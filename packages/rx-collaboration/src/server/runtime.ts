@@ -68,10 +68,9 @@ export interface CollaborationRuntime {
   rules: TokenRules | null;
 }
 /**
- * 装配时的扩展：引擎扩展（特殊业务检查，交给平台事务里的 Admin 扩展）、取 JWKS、探测 Auth、读公开目录与投递错误报告用的 fetch（测试注入），
+ * 装配时的扩展：引擎扩展（特殊业务检查，交给平台事务里的 Admin 扩展）、取 JWKS、探测 Auth 与投递错误报告用的 fetch（测试注入），
  * 以及错误上报器。
  * `verifier` 是宿主自己的令牌校验：给了就由它校验两侧的每个请求，不读也不要求签名密钥与签发者的环境变量。
- * `catalog` 给 `false` 时没有商品目录的两个接口（`GET /catalog/*`）：它们读商城的公开投影，没装商城的库上没有。
  * 不给 `reporter` 时按环境建（`@aiao/error-reporting` 的 `createErrorReporter`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
  */
 export interface RuntimeOptions {
@@ -79,6 +78,11 @@ export interface RuntimeOptions {
   fetch?: typeof globalThis.fetch;
   reporter?: ErrorReporter;
   verifier?: HostVerifier;
+  /**
+   * 不起作用：命令入口已经没有商品目录的两个接口（`GET /catalog/*`），写不写都一样。只为让写着它的使用方照常编译，下一个版本删掉。
+   *
+   * @deprecated 删掉这一项；目录由应用自己的服务答。
+   */
   catalog?: false;
 }
 
@@ -99,7 +103,7 @@ function verificationOf(
 
 /**
  * 按部署环境装配命令入口，Node 入口（`start.ts`）与 Supabase Edge Function（`edge.ts`）共用这一份，只是 `entry` 不同：
- * - `SUPABASE_URL`、`SUPABASE_ANON_KEY`：本入口访问 Supabase（健康检查探测 Auth、读公开目录）的地址与公开 key，后者只能是 anon /
+ * - `SUPABASE_URL`、`SUPABASE_ANON_KEY`：本入口访问 Supabase（健康检查探测 Auth）的地址与公开 key，后者只能是 anon /
  *   publishable key，Edge Function 里二者由平台注入；它们也是 `GET /config` 下发给浏览器的公开配置。只有入口访问 Supabase 的地址
  *   与浏览器不同时（自托管时函数经内部网络访问网关）才另设 `ADMIN_PUBLIC_SUPABASE_URL`，作为下发给浏览器的地址；
  * - 身份校验：JWKS 地址或 HS256 共享密钥恰好一个，以及签发者，变量名见 `entry.variables`；宿主给出 `options.verifier` 时不读；
@@ -108,8 +112,7 @@ function verificationOf(
  * - `ADMIN_ALLOWED_ORIGINS`：允许的工作台来源，逗号分隔；
  * - 可选的 `ADMIN_RELEASE`（发布标识，出现在健康检查与错误报告里，不是密钥）与 `ADMIN_ERROR_REPORT_URL`（错误收集器地址）。
  * 只读取这些变量，平台注入的 service role key 与数据库连接串一概不读。缺少或配置矛盾时抛出配置错误，入口不启动。
- * 处理函数另带健康检查（`GET /health`：数据库与 Auth，见 `health.ts`）与公开目录的版本清单和共享快照
- * （`GET /catalog/manifest`、`GET /catalog/snapshot`，以公开 key 读，见 `catalog-snapshot.ts`）；未处理错误与连接池错误经上报器脱敏后上报（`@aiao/error-reporting`）。
+ * 处理函数另带健康检查（`GET /health`：数据库与 Auth，见 `health.ts`）；未处理错误与连接池错误经上报器脱敏后上报（`@aiao/error-reporting`）。
  *
  * 处理函数是组合入口（`composite-handler.ts`，ADMIN-US-290 阶段 E2）：`/teams` 之下是平台的命令入口，挂着 Admin 的常设扩展
  * （`team-extension.ts`），其余是 Admin 的命令入口。两侧共用连接池、令牌校验规则、来源白名单、请求体上限、配额设置与上报器；
@@ -154,8 +157,6 @@ export function collaborationRuntime(
     identities,
     origins,
     publicConfig: { supabaseUrl: publicUrl, supabaseKey, quota },
-    // 公开目录的版本清单与共享快照（US-248）：入口自己访问 Supabase 的地址，与健康检查探测 Auth 同一个
-    catalog: options.catalog === false ? undefined : { supabaseUrl, supabaseKey, fetch: options.fetch },
     basePath: '',
     onError,
     health: healthCheck({

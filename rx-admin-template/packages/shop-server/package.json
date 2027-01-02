@@ -16,8 +16,5 @@
   "dependencies": {
     "@aiao/error-reporting": "workspace:*",
     "@aiao/supabase-jwt": "workspace:*"
-  },
-  "devDependencies": {
-    "@aiao/rx-collaboration": "workspace:*"
   }
 }

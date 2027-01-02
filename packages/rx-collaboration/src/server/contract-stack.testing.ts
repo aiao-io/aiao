@@ -217,7 +217,7 @@ export async function startContractStack(): Promise<ContractStack> {
     const node: CollaborationRuntime = collaborationRuntime(
       {
         ...shared,
-        // 入口只在健康检查与公开目录里访问 Supabase，契约用例都不用：给一个解析不到的地址
+        // 入口只在健康检查里访问 Supabase，契约用例不用：给一个解析不到的地址
         SUPABASE_URL: 'http://auth.invalid',
         SUPABASE_JWT_SECRET: secret,
         ADMIN_DATABASE_URL: serviceConnection

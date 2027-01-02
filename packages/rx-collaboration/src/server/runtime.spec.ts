@@ -362,17 +362,42 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
     expect(reports).toHaveLength(2);
   });
 
-  it('catalog 给 false：没有商品目录的两个接口，也不去读公开目录', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    const { handler } = build({ ...secretEnvironment, SUPABASE_JWT_SECRET: secret }, nodeEntry, {
-      catalog: false,
-      fetch
-    });
-    const known = await handler(request('/no-such-path', null));
-    for (const path of ['/catalog/manifest', '/catalog/snapshot?backend=b&version=1&limit=10'])
-      expect((await handler(request(path, null))).status, path).toBe(known.status);
-    expect(fetch).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['Node 入口', nodeEntry, {}],
+    ['Edge 入口', edgeEntry, {}],
+    ['还写着停用的 catalog: false', nodeEntry, { catalog: false }]
+  ] as const)(
+    '商城的目录不归协作服务（ADMIN-US-293 AC#1）：原来的两个地址和不认识的地址答得一模一样，没带令牌 401、带了令牌 409，也不去读目录：%s',
+    async (_name, entry, options) => {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      const reports: ErrorReport[] = [];
+      const { handler } = build({ ...secretEnvironment, [secretVariable[entry.name]]: secret }, entry, {
+        ...options,
+        fetch,
+        reporter: { report: async report => void reports.push(report) }
+      });
+      const answers = (path: string) =>
+        Promise.all(
+          [null, sessionToken(secret)].map(async token => {
+            const response = await handler(request(`${entry.basePath}${path}`, token));
+            const headers = new Headers(response.headers);
+            // 耗时每次不同
+            headers.delete('server-timing');
+            return { headers: Object.fromEntries(headers), answer: await answerOf(response) };
+          })
+        );
+      const unknown = await answers('/no-such-path');
+      expect(unknown.map(({ answer }) => answer)).toEqual([
+        [401, { error: 'unauthenticated', message: '请登录', details: {} }],
+        [409, { error: 'not_found', message: '接口不存在', details: {} }]
+      ]);
+      const snapshot = '/catalog/snapshot?backend=8b0f4cbe-5d1c-4c35-9a1e-6a9b6e1a0001&version=42&limit=1000';
+      for (const path of ['/catalog/manifest', snapshot, '/collaboration-api/catalog/manifest'])
+        expect(await answers(path), path).toEqual(unknown);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(reports).toEqual([]);
+    }
+  );
 
   it('平台一侧按同一份规则验签：用注入的 fetch 取 JWKS；取不到时是可重试的 503，不当成令牌无效', async () => {
     const issuer = edgeEnvironment.ADMIN_JWT_ISSUER;
