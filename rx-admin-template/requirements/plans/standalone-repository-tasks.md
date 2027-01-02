@@ -369,7 +369,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T32 断开平台源码**
 
 - 删掉指向平台包的 `tsconfig` 引用、`@aiao/source` 条件与测试别名，构建配置改用 `@aiao/rx-admin` 的 `createBootstrapScript`；`workspace:*` 换成 0.1.0，协作包换成 `vendor/` 里的文件。`vendor/` 与它的登记由改写脚本从打包的 `manifest.json` 生成（见 T27），要从发布标签打，不能带没提交的改动。
-- 删掉指向留在本仓库的项目的 Nx 依赖。`implicitDependencies` 不删，Nx 直接报错；`dependsOn` 不删，Nx 只警告，前置任务会无声消失，CI 要把这条警告当成失败。
+- 删掉指向留在本仓库的项目的 Nx 依赖。`implicitDependencies` 不删，Nx 直接报错；`dependsOn` 不删，Nx 只警告，前置任务会无声消失，CI 要把这条警告当成失败。点名几个项目的，只要还剩一个，Nx 连警告都没有，所以独立安装检查按副本的项目图逐条核对：点名的项目与目标少一个就报出。
 - 删掉 `inputs` 里指向 `packages/` 平台包与 `docker/` 的路径，平台那一侧改由锁文件与 `vendor/` 里的协作包文件触发；sqlite-wasm 的资源目录改为从安装好的依赖里解析。
 - 去掉只在本仓库有用的 `standalone-check`、改写脚本和两份清单；`check-boundary.mjs` 只留「不许离开仓库」这一项。
 - 协作包文件变化必须让测试缓存失效。

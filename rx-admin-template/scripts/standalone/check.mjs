@@ -44,7 +44,7 @@ import {
   runTasks,
   unrunTasks
 } from './stages.mjs';
-import { coverageProblems, lostTargets } from './targets.mjs';
+import { coverageProblems, danglingDependencies, lostTargets } from './targets.mjs';
 import { pathTypes, readDirectory, readFileAt, updateTree } from './tree.mjs';
 
 /** 登记了跳过的用例时，在跳过之前单独跑的几个，见 {@link evidenceGates}。 */
@@ -95,11 +95,11 @@ function nxGraph(cwd, env, file, args) {
   return readJson(file);
 }
 
-/** 模板各项目的目标，包括插件按配置文件推断出来的。 */
+/** 模板各项目在 Nx 里的配置，目标包括插件按配置文件推断出来的。 */
 function templateProjects(cwd, env, file) {
   const { graph } = nxGraph(cwd, env, file, ['nx', 'graph', `--file=${file}`]);
   const own = Object.values(graph.nodes).filter(({ name }) => name === product || name.startsWith(`${product}-`));
-  return Object.fromEntries(own.map(({ name, data }) => [name, data.targets]));
+  return Object.fromEntries(own.map(({ name, data }) => [name, data]));
 }
 
 /** 一批会跑到的任务，连同前置的构建，写成 `项目:目标`。 */
@@ -110,13 +110,18 @@ function plannedTasks(copy, env, stage) {
 }
 
 /**
- * 核对副本里每个 Nx 目标的下落：和本仓库比没有少，不在任何一批里的都写明了原因。要 Docker 的几批这一轮没有跑到时，报告里另外逐个列出。
+ * 核对副本里每个 Nx 目标的下落：和本仓库比没有少，点了名的前置都在，不在任何一批里的都写明了原因。要 Docker 的几批这一轮没有跑到时，报告里
+ * 另外逐个列出。
  */
 function targetsProblems(copy, env, planned, pending) {
   const file = name => path.join(path.dirname(copy), name);
   const projects = templateProjects(copy, env, file('graph.json'));
   const before = templateProjects(workspaceRoot, env, file('graph-before.json'));
-  return [...lostTargets(before, projects), ...coverageProblems(projects, planned, pending)];
+  return [
+    ...lostTargets(before, projects),
+    ...danglingDependencies(projects),
+    ...coverageProblems(projects, planned, pending)
+  ];
 }
 
 /** 在装好的副本里分批跑，返回查出的问题与没有跑的。`files` 是副本里的文件，`skipped` 是跳过了登记的用例之后的。 */

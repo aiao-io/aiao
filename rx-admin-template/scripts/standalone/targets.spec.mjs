@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { coverageProblems, lostTargets } from './targets.mjs';
+import { coverageProblems, danglingDependencies, lostTargets } from './targets.mjs';
 
 const projects = {
-  web: { lint: {}, build: {}, serve: {}, 'e2e-ci--a.spec.ts': {} },
-  orders: { 'test-integration': {} }
+  web: { targets: { lint: {}, build: {}, serve: {}, 'e2e-ci--a.spec.ts': {} } },
+  orders: { targets: { 'test-integration': {} } }
 };
 const ran = new Set(['web:lint', 'web:build']);
 const pending = {
@@ -36,12 +36,65 @@ describe('副本里的每个 Nx 目标都有下落', () => {
     const before = {
       ...projects,
       web: {
-        ...projects.web,
-        typecheck: {},
-        'standalone-check': { options: { command: 'node scripts/standalone/check.mjs' } }
+        targets: {
+          ...projects.web.targets,
+          typecheck: {},
+          'standalone-check': { options: { command: 'node scripts/standalone/check.mjs' } }
+        }
       }
     };
     assert.deepEqual(lostTargets(before, projects), ['web:typecheck 在副本里没有了，不会再跑']);
-    assert.deepEqual(lostTargets({ gone: { test: {} } }, projects), ['gone:test 在副本里没有了，不会再跑']);
+    assert.deepEqual(lostTargets({ gone: { targets: { test: {} } } }, projects), [
+      'gone:test 在副本里没有了，不会再跑'
+    ]);
+  });
+});
+
+describe('点了名的前置都在：只要点名的项目还剩一个，Nx 就不说话，少的那个前置悄悄不跑', () => {
+  /** web 的 build 写着这些前置，另外有三个项目可以点名。 */
+  const withDependencies = (...dependsOn) => ({
+    web: { targets: { build: { dependsOn }, lint: {}, 'e2e:react': {} }, implicitDependencies: ['root'] },
+    orders: { targets: { build: {}, test: {} } },
+    shop: { targets: { build: {} } },
+    root: { targets: { 'requirements-check': {} } }
+  });
+
+  it('每一种写法点的名都找得到时没有问题；`^` 按依赖关系找，没有点名', () => {
+    const graph = withDependencies(
+      '^gone',
+      { target: 'gone', dependencies: true },
+      'lint',
+      'e2e:react',
+      'orders:build',
+      { target: 'lint', params: 'forward' },
+      { target: 'requirements-check', projects: 'root' },
+      { target: 'build', projects: ['orders', 'shop'] }
+    );
+    assert.deepEqual(danglingDependencies(graph), []);
+  });
+
+  it('点名两个项目，少一个也报：项目没有了，或者它没有这个目标', () => {
+    assert.deepEqual(danglingDependencies(withDependencies({ target: 'build', projects: ['orders', 'gone'] })), [
+      'web:build 的 dependsOn 点名了 gone:build，副本里没有'
+    ]);
+    assert.deepEqual(danglingDependencies(withDependencies({ target: 'test', projects: ['orders', 'shop'] })), [
+      'web:build 的 dependsOn 点名了 shop:test，副本里没有'
+    ]);
+  });
+
+  it('自己的目标与写成一串的任务，没有了也报', () => {
+    const graph = withDependencies('typecheck', { target: 'prepare' }, 'orders:gone', 'gone:build');
+    assert.deepEqual(danglingDependencies(graph), [
+      'web:build 的 dependsOn 点名了 typecheck，副本里没有',
+      'web:build 的 dependsOn 点名了 prepare，副本里没有',
+      'web:build 的 dependsOn 点名了 orders:gone，副本里没有',
+      'web:build 的 dependsOn 点名了 gone:build，副本里没有'
+    ]);
+  });
+
+  it('implicitDependencies 里的项目没有了也报', () => {
+    const graph = withDependencies();
+    delete graph.root;
+    assert.deepEqual(danglingDependencies(graph), ['web 的 implicitDependencies 点名了 root，副本里没有']);
   });
 });

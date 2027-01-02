@@ -68,7 +68,7 @@ capabilities: [rx:US-345, rx:US-605, rx:US-606]
   - 文档里指向 aiao 仓库的地址要写完整的提交号。只改需求文档的 PR 不跑这道检查，由 `requirements-check` 拦下：`scripts/check-requirements.spec.mjs`「指向 aiao 仓库的地址要写提交号」那一条。
   - README 与 AGENTS 换成写给新仓库读者的成品，源文件变了而成品没有更新就停下；现在还照着做的文档里留着原来的目录名也报出：`scripts/standalone/documents.spec.mjs`「源文件变了而成品没有跟着更新时停下」与 `scripts/standalone/convert.spec.mjs`「现行文档里留着产品目录名的路径」那两条。
   - 新仓库自己也查有没有路径离开仓库，代码与 Markdown 链接都算：`scripts/standalone/boundary.spec.mjs` 在临时仓库里跑随模板带走的那一版，「加一条离开仓库的引用就变红，目标文件存在也一样」那一条是反例。
-  - 模板的每个 Nx 目标都要有下落：跑到，或者在 [pending.json](../../../scripts/standalone/pending.json) 里写明为什么不跑。部署栈与对着部署地址跑的归 T27 的整体预演。
+  - 模板的每个 Nx 目标都要有下落：跑到，或者在 [pending.json](../../../scripts/standalone/pending.json) 里写明为什么不跑。`dependsOn` 与 `implicitDependencies` 点名的也都要在，Nx 不报的由 `scripts/standalone/targets.spec.mjs`「点名两个项目，少一个也报」那一条守着。部署栈与对着部署地址跑的归 T27 的整体预演。
 - 其余还没有开始：AC#3 由 T31～T33 补，AC#4、AC#6、AC#7 由 T34 补，AC#5 由 T29 补，AC#8 由 T35 补，AC#10 在 T38 删除模板之前核对。
 
 ## 技术笔记
