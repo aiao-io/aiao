@@ -1,8 +1,8 @@
 /**
- * 需求文档的通用解析与核对：frontmatter、五态、代码抹除、标题锚点与 AC 编号（`check-requirements.mjs` 与 `check-ac-continuity.mjs` 用）。
+ * 需求文档的通用解析与核对：frontmatter、五态、代码抹除、链接、标题锚点与 AC 编号（`check-requirements.mjs` 与 `check-ac-continuity.mjs` 用）。
  *
- * 抄自 aiao 仓库的 `scripts/audit/requirements-consistency.mjs`，只留模板用到的函数，模板搬走之后各自维护。验收证据区的规则另在
- * `requirements-evidence.mjs`。
+ * 抄自 aiao 仓库的 `scripts/audit/requirements-consistency.mjs`，只留模板用到的函数，模板搬走之后各自维护。认链接的那几个是模板自己的，
+ * 搬走之前的独立安装检查（`standalone/links.mjs`）也用。验收证据区的规则另在 `requirements-evidence.mjs`。
  */
 
 /** story 五态与派生视图里对应的状态符号。 */
@@ -124,6 +124,54 @@ function maskFences(text) {
       return line;
     })
     .join('\n');
+}
+
+/** 行内链接、引用式定义（脚注除外）与 HTML 标签，地址在第一个或第二个分组。 */
+const linkPatterns = [
+  /\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/dg,
+  /^ {0,3}\[(?!\^)[^\]]+\]:\s+(?:<([^>]+)>|(\S+))/dgm,
+  /<(?:a|img)\b[^>]*?\b(?:href|src)="([^"]+)"/dg
+];
+
+/**
+ * 文档里代码之外的链接，按位置排好。
+ *
+ * @param {string} text 文件全文
+ * @returns {{ target: string, index: number }[]} 地址（原样，没有解码）与它在原文里的位置
+ */
+export function linksIn(text) {
+  const visible = maskCode(text);
+  return linkPatterns
+    .flatMap(pattern => [...visible.matchAll(pattern)])
+    .map(({ 1: quoted, 2: plain, indices }) => ({ target: quoted ?? plain, index: (indices[1] ?? indices[2])[0] }))
+    .sort((left, right) => left.index - right.index);
+}
+
+/** 平台的仓库，模板搬走之前也在里面。 */
+export const aiaoRepository = 'https://github.com/aiao-io/aiao';
+const aiaoAddress = new RegExp(`^${aiaoRepository}/(blob|tree)/([^/#]+)/([^#]+)`);
+
+/**
+ * 把指向 aiao 仓库里文件或目录的地址拆开。
+ *
+ * @param {string} link
+ * @returns {{ view: string, revision: string, target: string } | undefined} `target` 没有解码；别的地址是 `undefined`
+ */
+export function parseAiaoAddress(link) {
+  const [, view, revision, target] = aiaoAddress.exec(link) ?? [];
+  return view ? { view, revision, target } : undefined;
+}
+
+/**
+ * 指向 aiao 仓库的地址没有写提交号时的说明。分支会往前走，模板搬走之后那里也不再有模板的文件，写分支名的地址迟早打不开。
+ *
+ * @param {string} link
+ * @returns {string | undefined} 写了完整的提交号、或者不是这种地址时是 `undefined`
+ */
+export function unpinnedProblem(link) {
+  const revision = parseAiaoAddress(link)?.revision;
+  if (revision === undefined || /^[0-9a-f]{40}$/.test(revision)) return undefined;
+  return `${link} 写着 ${revision}，要写完整的提交号`;
 }
 
 /**

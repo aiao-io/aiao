@@ -99,13 +99,43 @@ export const product = () =>
             },
             configurations: { development: { conditions: ['@aiao/source', 'module', 'development'] } }
           },
+          'build-e2e': { options: { outputPath: 'dist/apps/rx-admin-template-angular-e2e' } },
           serve: { dependsOn: ['build', { target: 'build', projects: ['rx-admin-angular'] }] }
         }
       }),
       'apps/fullstack-e2e/project.json': json({
         name: 'rx-admin-template-fullstack-e2e',
         implicitDependencies: ['rx-admin-template-angular', 'rx-collaboration'],
-        targets: { e2e: { inputs: ['default', '{workspaceRoot}/docker/**/*'] }, lint: { dependsOn: [] } }
+        targets: {
+          e2e: {
+            inputs: ['default', '{workspaceRoot}/docker/**/*'],
+            dependsOn: [
+              { projects: ['rx-collaboration'], target: 'build' },
+              { projects: ['rx-admin-template-react', 'rx-admin-template-angular'], target: 'build-e2e' }
+            ]
+          },
+          lint: { dependsOn: [] }
+        }
+      }),
+      'apps/fullstack-e2e/e2e-app.mjs': `const build = name => fileURLToPath(new URL(\`../../../dist/apps/rx-admin-template-\${name}\`, import.meta.url));
+export default {
+  sites: [
+    { port: 0, directory: build('react-e2e') },
+    { port: 1, directory: build('angular-e2e/browser') }
+  ]
+};
+`,
+      'apps/react/project.json': json({
+        name: 'rx-admin-template-react',
+        targets: {
+          'build-e2e': {
+            options: {
+              cwd: 'rx-admin-template/apps/react',
+              command:
+                'node ../../../node_modules/vite/bin/vite.js build --mode e2e --outDir ../../../dist/apps/rx-admin-template-react-e2e'
+            }
+          }
+        }
       }),
       'apps/angular/tsconfig.app.json': json({
         extends: '../../../tsconfig.base.json',

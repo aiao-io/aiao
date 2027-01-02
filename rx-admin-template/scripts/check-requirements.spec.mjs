@@ -435,6 +435,80 @@ test('忽略模板占位链接和代码里的字面链接，验证中文标题�
   assert.deepEqual((await checkRequirements(options)).errors, []);
 });
 
+test('指向 aiao 仓库的地址要写提交号：行内、引用式与 HTML 的写法都查，模板文件也查', async t => {
+  const options = await fixture(t);
+  const address = revision => `https://github.com/aiao-io/aiao/blob/${revision}/requirements/README.md`;
+  const pinned = address('0123456789abcdef0123456789abcdef01234567');
+  const good = [
+    `[固定](${pinned}#一节)`,
+    '[别处](https://github.com/aiao-io/aiao/pull/12)',
+    `\`[样例](${address('main')})\``
+  ];
+  await options.edit('README.md', text => [text, ...good].join('\n\n'));
+  assert.deepEqual((await checkRequirements(options)).errors, []);
+
+  await options.edit('README.md', text =>
+    [
+      text,
+      `[行内](${address('main')})`,
+      '[引用][1]',
+      `<a href="${address('v0.0.33')}">标签</a>`,
+      `[1]: ${address('1196d0fb')}`
+    ].join('\n\n')
+  );
+  await options.put('stories/story.template.md', `[模板](${address('main')})\n`);
+  const { errors } = await checkRequirements(options);
+  for (const [file, revision] of [
+    ['README.md', 'main'],
+    ['README.md', 'v0.0.33'],
+    ['README.md', '1196d0fb'],
+    ['stories/story.template.md', 'main']
+  ])
+    assert.ok(
+      errors.some(error => error.startsWith(`${file}: `) && error.includes(`写着 ${revision}，要写`)),
+      `没有拦下 ${file} 里的 ${revision}：${errors.join('\n')}`
+    );
+  assert.equal(errors.length, 4);
+});
+
+test('引用式定义与 HTML 标签里的相对链接也要指得到文件，脚注不算链接', async t => {
+  const options = await fixture(t);
+  await options.edit('README.md', text =>
+    [
+      text,
+      '[好][1]',
+      '[坏][2]',
+      '<img src="missing.png">',
+      '脚注[^1]',
+      '[1]: roadmap.md',
+      '[2]: missing.md',
+      '[^1]: 说明'
+    ].join('\n\n')
+  );
+  assert.deepEqual((await checkRequirements(options)).errors, [
+    'README.md: 链接目标不存在 → missing.png',
+    'README.md: 链接目标不存在 → missing.md'
+  ]);
+});
+
+test('模板文件里的相对链接是占位，离开产品目录的除外：那里没有占位的文件，独立安装检查会拒绝', async t => {
+  const options = await fixture(t);
+  await writeFile(path.join(options.productRoot, '../AGENTS.md'), '# 规范\n');
+  const placeholders = [
+    '[故事](../stories/<domain>/ADMIN-US-XXX-*.md)',
+    '[相关文档](...)',
+    '[规范](../../../AGENTS.md#规范)'
+  ];
+  await options.put('stories/story.template.md', placeholders.join('\n\n'));
+  assert.deepEqual((await checkRequirements(options)).errors, []);
+
+  await options.put('stories/story.template.md', '[平台故事](../../../requirements/US-XXX-*.md)\n\n[编码](50%.md)\n');
+  const { errors } = await checkRequirements(options);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /^stories\/story\.template\.md: 链接目标不存在 → .*US-XXX-\*\.md$/);
+  assert.match(errors[1], /^stories\/story\.template\.md: 链接目标的百分号编码无效.*50%\.md$/);
+});
+
 test('同编号辅助文档没有 frontmatter 且不参与故事统计', async t => {
   const options = await fixture(t);
   await options.put('stories/platform/ADMIN-US-001-evidence.md', '# 验收记录\n');

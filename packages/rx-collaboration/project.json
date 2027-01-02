@@ -137,6 +137,7 @@
         "{workspaceRoot}/nx.json",
         "{workspaceRoot}/tsconfig.base.json",
         "{workspaceRoot}/scripts/audit/collaboration-consumer.mjs",
+        "{workspaceRoot}/scripts/audit/lib/directory-snapshot.mjs",
         "{workspaceRoot}/scripts/audit/lib/release-tarballs.mjs",
         "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
         "{workspaceRoot}/scripts/audit/link-release-peers.mjs"

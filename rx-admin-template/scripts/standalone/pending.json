@@ -19,16 +19,12 @@
       "reason": "启动、停止与生成用的命令，不是检查"
     },
     {
-      "targets": ["build-e2e", "build-e2e-shop", "e2e-ci*"],
-      "reason": "全栈冒烟用的构建与 Playwright 插件推断出的分片，随全栈冒烟在 T26 的第二个 PR 里接"
+      "targets": ["e2e-ci*"],
+      "reason": "Playwright 插件按用例文件推断出的分片：直接起 Playwright，不经起栈的命令，跑不起来；用例由 e2e 与 e2e-edge 跑"
     },
     {
-      "targets": ["e2e", "e2e-edge", "e2e-deployed"],
-      "reason": "全栈用例：装商城的迁移、用它的夹具都在模板里了，起栈的命令在协作包里；要 Docker 与浏览器，在 T26 的第二个 PR 里接"
-    },
-    {
-      "targets": ["test-integration", "benchmark-append-lock"],
-      "reason": "商城服务与订单包在真正的 PostgreSQL 上的用例与基准，要 Docker，在 T26 的第二个 PR 里接"
+      "targets": ["benchmark-append-lock"],
+      "reason": "商城服务排日志锁的并发基准：量吞吐与耗时，没有对错可判，要数字时手动跑"
     },
     {
       "targets": [
@@ -39,6 +35,7 @@
         "rollback-drill",
         "local-up",
         "rollback-local",
+        "e2e-deployed",
         "e2e-local",
         "e2e-hosted",
         "migration-schema-check",

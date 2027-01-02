@@ -3,8 +3,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-/** git 会照着写到别的仓库，nx 会照着找别的工作区，npm 与 pnpm 会照着用别的设置。 */
-const inherited = /^(?!PNPM_HOME$)(?:GIT|NX|npm|pnpm)_|^(?:NODE_PATH|INIT_CWD|VITEST\w*)$/i;
+/**
+ * git 会照着写到别的仓库，nx 会照着找别的工作区，npm 与 pnpm 会照着用别的设置；全栈用例会照着换命令入口、换被测的应用，起始端口除外：
+ * 与另一次运行并行时要靠它错开。
+ */
+const inherited =
+  /^(?!(?:PNPM_HOME|ADMIN_E2E_PORT_BASE)$)(?:GIT|NX|npm|pnpm|ADMIN|SUPABASE)_|^(?:NODE_PATH|INIT_CWD|VITEST\w*)$/i;
 
 /**
  * 核对一个目录不在别的仓库里、上级目录里也没有装着的依赖。
@@ -36,6 +40,8 @@ export function cleanEnvironment(repository, copy, environment) {
     PATH: directories.filter(isOutside).join(path.delimiter),
     // 副本里的 .git 不在了也只在副本里找，不会一路往上找到别的仓库
     GIT_CEILING_DIRECTORIES: path.dirname(copy),
+    // 默认放在 ~/.nx 下、按仓库分目录：副本每次都是新仓库，删了副本，那一份产物还留在本机
+    NX_CACHE_DIRECTORY: '.nx/cache',
     NX_DAEMON: 'false',
     NX_NO_CLOUD: 'true',
     NX_TUI: 'false'

@@ -226,6 +226,7 @@
         "{workspaceRoot}/docker/supabase-ci-up.sh",
         "{workspaceRoot}/docker/supabase-ci-url.sh",
         "{workspaceRoot}/scripts/pack-platform.mjs",
+        "{workspaceRoot}/scripts/audit/lib/directory-snapshot.mjs",
         "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
         "{workspaceRoot}/scripts/audit/lib/release-tarballs.mjs",
         "{workspaceRoot}/scripts/audit/link-release-peers.mjs",
@@ -253,7 +254,7 @@
         "command": "node scripts/standalone/check.mjs"
       },
       "metadata": {
-        "description": "ADMIN-US-005: rehearses moving the template to its own repository. Copies the committed files to a temporary directory outside this repository, rewrites the paths, installs every @aiao package from the tarballs of pnpm pack:platform, then runs lint, typecheck, build and unit tests there. Checks that wait for other split-plan tasks are listed in scripts/standalone/pending.json and printed at the end"
+        "description": "ADMIN-US-005: rehearses moving the template to its own repository. Copies the committed files to a temporary directory outside this repository, rewrites the paths, installs every @aiao package from the tarballs of pnpm pack:platform, then runs lint, typecheck, build and unit tests there, followed by the PostgreSQL integration cases and the @edge full-stack cases on React with the Node and the Edge command entry. Needs Docker and the Playwright Chromium, and fails up front without them; --without-docker leaves those cases out and lists them as not run. Targets it never runs are listed with a reason in scripts/standalone/pending.json and printed at the end"
       }
     },
     "standalone-test": {

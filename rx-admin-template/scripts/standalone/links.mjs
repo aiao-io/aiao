@@ -4,29 +4,12 @@
  * 只看 Markdown，代码里的样例不算。部署与计划的证据是当时的记录，那里的 JSON 不动。
  */
 import path from 'node:path';
-import { maskCode } from '../requirements-consistency.mjs';
+import { aiaoRepository, linksIn, parseAiaoAddress, unpinnedProblem } from '../requirements-consistency.mjs';
 import { product } from './hoist.mjs';
 
 const { dirname, join, relative } = path.posix;
-const repository = 'https://github.com/aiao-io/aiao';
-/** 行内链接、引用式定义（脚注除外）与 HTML 标签，地址在第一个或第二个分组。 */
-const linkPatterns = [
-  /\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/dg,
-  /^ {0,3}\[(?!\^)[^\]]+\]:\s+(?:<([^>]+)>|(\S+))/dgm,
-  /<(?:a|img)\b[^>]*?\b(?:href|src)="([^"]+)"/dg
-];
-const pinnedPattern = new RegExp(`^${repository}/(blob|tree)/([^/#]+)/([^#]+)`);
 const isAddress = link => /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(link);
 const isDocument = ([file, content]) => file.endsWith('.md') && typeof content === 'string';
-
-/** 文档里代码之外的链接：地址与它在原文里的位置，按位置排好。 */
-function linksIn(text) {
-  const visible = maskCode(text);
-  return linkPatterns
-    .flatMap(pattern => [...visible.matchAll(pattern)])
-    .map(({ 1: quoted, 2: plain, indices }) => ({ target: quoted ?? plain, index: (indices[1] ?? indices[2])[0] }))
-    .sort((left, right) => left.index - right.index);
-}
 
 const splitAnchor = link => {
   const [target, ...anchor] = link.split('#');
@@ -58,7 +41,7 @@ function pinnedLink(link, file, files, { commit, typeOf }) {
   if (!leaves && holds(files, inProduct))
     return target.includes(`${product}/`) ? `${relative(dirname(file), inProduct) || '.'}${anchor}` : undefined;
   const type = typeOf(inRepository);
-  return type && `${repository}/${type}/${commit}/${encodeURI(inRepository)}${anchor}`;
+  return type && `${aiaoRepository}/${type}/${commit}/${encodeURI(inRepository)}${anchor}`;
 }
 
 /**
@@ -80,14 +63,14 @@ export function pinLinks(files, source) {
 
 /** 固定地址的问题：不是提交号，或者来源提交里没有、文件与目录写反。别的提交不在手边，不核对。 */
 function pinnedProblem(link, { commit, typeOf }) {
-  const [, view, revision, encoded] = pinnedPattern.exec(link) ?? [];
-  if (!view) return undefined;
-  if (!/^[0-9a-f]{40}$/.test(revision)) return `${link} 写着 ${revision}，要写提交号`;
-  if (revision !== commit) return undefined;
-  const target = decodeURI(encoded);
+  const unpinned = unpinnedProblem(link);
+  if (unpinned) return unpinned;
+  const address = parseAiaoAddress(link);
+  if (address?.revision !== commit) return undefined;
+  const target = decodeURI(address.target);
   const type = typeOf(target);
   if (!type) return `来源提交里没有 ${target}`;
-  return type === view ? undefined : `${target} 是 ${type}，链接写的是 ${view}`;
+  return type === address.view ? undefined : `${target} 是 ${type}，链接写的是 ${address.view}`;
 }
 
 function relativeProblem(link, file, files) {

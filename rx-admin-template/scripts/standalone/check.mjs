@@ -1,9 +1,12 @@
 /**
- * 独立安装检查（拆分计划 T26）：把模板已提交的文件复制到仓库外，用平台打出来的 tgz 安装，执行路径改写，再跑检查。
+ * 独立安装检查（拆分计划 T26）：把模板已提交的文件复制到仓库外，用平台打出来的 tgz 安装，执行路径改写，再在那一份上跑检查、真 PostgreSQL
+ * 上的集成用例与全栈冒烟。后两样要 Docker 与 Playwright 的 Chromium，没有准备好就报错，不跳过。
  *
  * ```bash
  * pnpm nx run rx-admin-template:standalone-check                              # 先打平台包，再检查
  * node rx-admin-template/scripts/standalone/check.mjs --platform=<目录>        # 用已经打好的（pnpm pack:platform --out=<目录>）
+ * node rx-admin-template/scripts/standalone/check.mjs --without-docker        # 没有 Docker 的机器：不跑集成用例与冒烟，报告里逐个列出
+ * node rx-admin-template/scripts/standalone/check.mjs --results=<目录>         # 冒烟的用例结果（失败的截图与 trace）留在这里
  * node rx-admin-template/scripts/standalone/check.mjs --platform=<目录> --keep # 留着副本，方便查问题
  * node rx-admin-template/scripts/standalone/check.mjs --platform=<目录> --out=<空目录> # 只写出改写好的模板，不安装
  * ```
@@ -23,13 +26,26 @@ import { formatChanged } from './format.mjs';
 import { product } from './hoist.mjs';
 import { compiledProblems, installedProblems, lockProblems } from './installed.mjs';
 import { applyPending, describePending, evidenceGates, pendingProblems } from './pending.mjs';
+import { assertReady, probes } from './prerequisites.mjs';
 import { switchProblems, treeProblems } from './problems.mjs';
+import { describeResult } from './report.mjs';
 import { assertStandalone, cleanEnvironment, commitAll, createRepository, run } from './sandbox.mjs';
+import {
+  checks,
+  dockerStages,
+  nxArguments,
+  runMany,
+  runOnInstalled,
+  runStages,
+  runTasks,
+  unrunTasks
+} from './stages.mjs';
 import { coverageProblems, lostTargets } from './targets.mjs';
 import { pathTypes, readDirectory, readFileAt, updateTree, writeTree } from './tree.mjs';
 
-/** 副本里跑的 Nx 目标。`secrets-check` 与 `example-bundle-audit` 查的是构建产物。 */
-const targets = ['lint', 'typecheck', 'build', 'test', 'secrets-check', 'example-bundle-audit', 'example-bundle-test'];
+/** 登记了跳过的用例时，在跳过之前单独跑的几个，见 {@link evidenceGates}。 */
+const evidence = { title: 'AC 证据表的门禁', nx: runMany(evidenceGates) };
+const stages = [checks, ...dockerStages];
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 const git = (...args) => execFileSync('git', args, { cwd: workspaceRoot, encoding: 'utf8' }).trim();
 
@@ -80,74 +96,65 @@ async function installCopy(copy, env, packages, commit) {
   ];
 }
 
-const nxArguments = names => [
-  'nx',
-  'run-many',
-  '-t',
-  ...names,
-  '--parallel=3',
-  '--skipNxCache',
-  '--outputStyle=static'
-];
-
-/** 跑 Nx 目标，返回没通过的。 */
-const runTargets = (copy, env, names) =>
-  run('pnpm', nxArguments(names), { cwd: copy, env }) ?
-    []
-  : [`副本里的检查没有全部通过：${names.join('、')}，见上面的输出`];
-
 /** 让 Nx 把图写到文件再读出来。 */
 function nxGraph(cwd, env, file, args) {
-  if (!run('pnpm', [...args, file], { cwd, env })) throw new Error(`${cwd} 的 Nx 项目图没有算出来`);
+  if (!run('pnpm', args, { cwd, env })) throw new Error(`${cwd} 的 Nx 项目图没有算出来`);
   return readJson(file);
 }
 
 /** 模板各项目的目标，包括插件按配置文件推断出来的。 */
 function templateProjects(cwd, env, file) {
-  const { graph } = nxGraph(cwd, env, file, ['nx', 'graph', '--file']);
+  const { graph } = nxGraph(cwd, env, file, ['nx', 'graph', `--file=${file}`]);
   const own = Object.values(graph.nodes).filter(({ name }) => name === product || name.startsWith(`${product}-`));
   return Object.fromEntries(own.map(({ name, data }) => [name, data.targets]));
 }
 
-/** 核对副本里每个 Nx 目标的下落：和本仓库比没有少，没跑的都写明了原因。 */
-function targetsProblems(copy, env, pending) {
-  const file = name => path.join(path.dirname(copy), name);
-  const projects = templateProjects(copy, env, file('graph.json'));
-  const tasks = [evidenceGates, targets].flatMap(names => {
-    const planned = nxGraph(copy, env, file('tasks.json'), [...nxArguments(names), '--graph']);
-    return Object.values(planned.tasks.tasks).map(({ target }) => `${target.project}:${target.target}`);
-  });
-  const before = templateProjects(workspaceRoot, env, file('graph-before.json'));
-  return [...lostTargets(before, projects), ...coverageProblems(projects, new Set(tasks), pending)];
+/** 一批会跑到的任务，连同前置的构建，写成 `项目:目标`。 */
+function plannedTasks(copy, env, stage) {
+  const file = path.join(path.dirname(copy), 'tasks.json');
+  const { tasks } = nxGraph(copy, env, file, nxArguments(stage, file));
+  return Object.values(tasks.tasks).map(({ target }) => `${target.project}:${target.target}`);
 }
 
-/** 建副本、安装、跑检查，返回查出的问题。`skipped` 是跳过了登记的用例之后的文件。 */
-async function checkCopy(copy, { files, skipped, pending, packages, commit }) {
+/**
+ * 核对副本里每个 Nx 目标的下落：和本仓库比没有少，不在任何一批里的都写明了原因。要 Docker 的几批这一轮没有跑到时，报告里另外逐个列出。
+ */
+function targetsProblems(copy, env, planned, pending) {
+  const file = name => path.join(path.dirname(copy), name);
+  const projects = templateProjects(copy, env, file('graph.json'));
+  const before = templateProjects(workspaceRoot, env, file('graph-before.json'));
+  return [...lostTargets(before, projects), ...coverageProblems(projects, planned, pending)];
+}
+
+/** 建副本、安装、分批跑，返回查出的问题与没有跑的。`skipped` 是跳过了登记的用例之后的文件。 */
+async function checkCopy(copy, { files, skipped, pending, packages, commit, docker, results }) {
   const env = cleanEnvironment(workspaceRoot, copy, process.env);
   await writeTree(copy, files);
   createRepository(copy, env);
-  const problems = await installCopy(copy, env, packages, commit);
+  const installing = await installCopy(copy, env, packages, commit);
   // 装的不是要查的那一份时，后面跑出来的结果没有意义
-  if (problems.length) return problems;
+  if (installing.length) return { problems: installing, unrun: stages.map(({ title }) => ({ title, tasks: [] })) };
 
-  problems.push(...targetsProblems(copy, env, pending));
+  const plans = new Map(stages.map(stage => [stage, plannedTasks(copy, env, stage)]));
+  const planned = new Set([...plannedTasks(copy, env, evidence), ...[...plans.values()].flat()]);
+  const problems = targetsProblems(copy, env, planned, pending);
+  const context = { copy, env, results, run };
   if (skipped !== files) {
-    problems.push(...runTargets(copy, env, evidenceGates));
+    problems.push(...runTasks(evidence, context));
     await updateTree(copy, files, skipped);
     commitAll(copy, env, '跳过等别的任务的用例');
   }
-  return [...problems, ...runTargets(copy, env, targets), ...(await compiledProblems(copy))];
+  const { problems: found, unrun } = await runStages(docker, async stage =>
+    stage === checks ? [...runTasks(stage, context), ...(await compiledProblems(copy))] : runOnInstalled(stage, context)
+  );
+  return { problems: [...problems, ...found], unrun: unrunTasks(unrun, plans) };
 }
 
-function report(problems, skipped) {
-  const verdict =
-    problems.length ?
-      `❌ 模板还不能单独成仓库，${problems.length} 处问题：\n\n${problems.map(problem => `- ${problem}`).join('\n')}`
-    : '✅ 模板在仓库外用平台包装得上，检查全部通过';
-  const text = `${verdict}\n\n## 因为别的任务没合入而暂时跳过的\n\n${skipped}\n`;
+function report(result) {
+  const text = describeResult(result);
   console.log(`\n${text}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## 独立安装检查\n\n${text}`);
-  if (problems.length) process.exitCode = 1;
+  if (result.problems.length) process.exitCode = 1;
 }
 
 /** 只写出改写好的模板，给建新仓库的那几步用。 */
@@ -162,8 +169,16 @@ async function writeOnly(out, { converted, problems }) {
 
 async function main() {
   const { values } = parseArgs({
-    options: { platform: { type: 'string' }, out: { type: 'string' }, keep: { type: 'boolean', default: false } }
+    options: {
+      platform: { type: 'string' },
+      out: { type: 'string' },
+      results: { type: 'string' },
+      keep: { type: 'boolean', default: false },
+      'without-docker': { type: 'boolean', default: false }
+    }
   });
+  const docker = !values['without-docker'];
+  if (docker && !values.out) await assertReady(probes);
   const pending = readJson(path.join(import.meta.dirname, 'pending.json'));
   const commit = git('rev-parse', 'HEAD');
   const temporary = await realpath(os.tmpdir());
@@ -186,9 +201,18 @@ async function main() {
     const copy = path.join(directory, 'copy');
     await cp(packed, path.join(directory, 'platform'), { recursive: true });
     const skipped = applyPending(tree.converted, pending);
-    const found = await checkCopy(copy, { files: tree.converted, skipped, pending, packages, commit });
-    const problems = [...tree.problems, ...found];
-    return report(problems, describePending(pending, tree.allowlist));
+    const results = values.results ? path.resolve(values.results) : path.join(directory, 'results');
+    const { problems, unrun } = await checkCopy(copy, {
+      files: tree.converted,
+      skipped,
+      pending,
+      packages,
+      commit,
+      docker,
+      results
+    });
+    const registered = describePending(pending, tree.allowlist);
+    return report({ problems: [...tree.problems, ...problems], unrun, registered });
   } finally {
     if (values.keep) console.log(`副本留在 ${directory}`);
     else await rm(directory, { recursive: true, force: true });

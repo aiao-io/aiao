@@ -23,7 +23,8 @@
  * 入口取自装好的 package.json，新加的自动算进来。
  *
  * 带 `--stack` 时改做另一件事，要 Docker：把协作包自己的全栈用例（`apps/rx-collaboration-e2e`）连同打好的测试页搬进「应用的测试」那个项目，
- * 用包里的命令起一次性栈，Node 与 Edge 两种命令入口各跑一遍；跑完核对装好的包一个文件都没多、没变，临时目录里也没有留下栈的状态文件。
+ * 用包里的命令起一次性栈，Node 与 Edge 两种命令入口各跑一遍；跑完核对没有往装好的包里写过东西（写完又删的也算），临时目录里也没有留下栈的
+ * 状态文件。
  *
  * @example
  * ```bash
@@ -37,12 +38,13 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, realpathSync } from 'node:fs';
-import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { describeChanges, snapshot } from './lib/directory-snapshot.mjs';
 import {
   install,
   packCollaboration,
@@ -385,18 +387,6 @@ async function checkTesting(root, store, packed) {
   console.log(`✅ ${name}@${manifest.version} 装进带可选 peer 的测试项目：${entries.join('、')} 都能用`);
 }
 
-/** 一个目录下每个文件的大小与修改时间；跑完再取一次，多了、少了、改过都看得出。 */
-async function snapshot(directory) {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  const files = entries.filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name));
-  return Promise.all(
-    files.toSorted().map(async file => {
-      const { size, mtimeMs } = await stat(file);
-      return `${path.relative(directory, file)} ${size} ${mtimeMs}`;
-    })
-  );
-}
-
 /** 仓库外的应用用包里的命令起全栈环境：协作包自己的全栈用例与打好的测试页搬进来，两种命令入口各跑一遍。 */
 async function checkStack(root, store, packed) {
   const application = path.join(workspaceRoot, 'apps/rx-collaboration-e2e');
@@ -431,7 +421,7 @@ export default {
     const child = spawn(command, ['run'], { cwd: root, env, stdio: 'inherit' });
     const [code] = await once(child, 'exit');
     assert.equal(code, 0, `${stackCommand} run（${mode}）没有通过`);
-    assert.deepEqual(await snapshot(installed), before, `${mode}：跑全栈用例改动了装好的包`);
+    assert.deepEqual(describeChanges(before, await snapshot(installed)), [], `${mode}：跑全栈用例改动了装好的包`);
     const left = (await readdir(temporary)).filter(file => file.startsWith('admin-e2e-'));
     assert.deepEqual(left, [], `${mode}：这一轮的临时目录（栈的状态文件与报告）没有删掉`);
     console.log(`✅ ${packed.get(name).manifest.version} 在仓库外起全栈环境并跑通浏览器用例（命令入口：${mode}）`);

@@ -68,7 +68,7 @@ test('前一条不合格时继续看下一条', async () => {
   assert.equal(await findVerifiedRun(NAME, api([artifact(7), artifact(8)], runs)), 8);
 });
 
-test('流程：PR 在 gate 全部通过之后才留记录，main 只在增量运行时查，跳过的只有 e2e', () => {
+test('流程：PR 在 gate 全部通过之后才留记录，main 只在增量运行时查', () => {
   const ci = readFileSync(new URL('../../.github/workflows/ci-template.yml', import.meta.url), 'utf8');
   const gate = ci.slice(ci.indexOf('\n  gate:\n'));
   const parity = gate.indexOf('framework-parity.mjs');

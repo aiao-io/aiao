@@ -216,6 +216,7 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-model/src/index.ts',
     'packages/utils/src/index.ts',
     'scripts/audit/collaboration-consumer.mjs',
+    'scripts/audit/lib/directory-snapshot.mjs',
     'scripts/audit/lib/release-tarballs.mjs'
   ];
   const others = [
@@ -234,6 +235,11 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
 });
 
 test('模板的独立安装检查：模板、它用到的平台包、打包与改写的脚本变了才跑；需求文档、别的包与用例不算', () => {
+  // 它也查文档里的链接。需求文档由 check-requirements.mjs 先查，其余的没有别的检查，改了就要选中它
+  const documents = trackedFiles('rx-admin-template').filter(
+    file => file.endsWith('.md') && !file.startsWith('rx-admin-template/requirements/')
+  );
+  assert.ok(documents.includes('rx-admin-template/README.md'));
   const checked = [
     'rx-admin-template/apps/react/src/main.tsx',
     'rx-admin-template/packages/orders/src/order-list.ts',
@@ -243,12 +249,15 @@ test('模板的独立安装检查：模板、它用到的平台包、打包与�
     'rx-admin-template/scripts/standalone/hoist.mjs',
     'rx-admin-template/scripts/boundary/allowlist.json',
     'rx-admin-template/scripts/check-boundary.mjs',
+    'rx-admin-template/scripts/requirements-consistency.mjs',
+    ...documents,
     'packages/rx/src/index.ts',
     'packages/rx-admin-vue/src/index.ts',
     'packages/rx-collaboration/src/auth.ts',
     'packages/rx-collaboration/scripts/package-manifest.mjs',
     ...[...packedPlatformSql.map(file => `sql/${file}`), ...packedStackFiles].map(file => `docker/${file}`),
     'scripts/pack-platform.mjs',
+    'scripts/audit/lib/directory-snapshot.mjs',
     'scripts/audit/lib/package-discovery.mjs',
     'scripts/audit/link-release-peers.mjs'
   ];
