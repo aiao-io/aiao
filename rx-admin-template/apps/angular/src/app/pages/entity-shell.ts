@@ -12,7 +12,7 @@ import { visibleEntityEntries } from '../entities/entity-registry';
  * （US-526 AC#1 / #2 的导航闭环；工作台的实体来自工作台库，ADMIN-US-238）。
  *
  * @remarks
- * 每次导航结束都要再判断一次：从实体列表回到 `/entities`（如接受邀请后回到站点根）时路由器沿用同一个壳页实例，
+ * 每次导航结束都要再判断一次：从实体列表回到 `/entities` 时路由器沿用同一个壳页实例，
  * 只在构造时判断会停在没有列表的 `/entities` 上。
  */
 @Component({

@@ -214,7 +214,7 @@ describe('已是成员（AC#8、AC#10）', () => {
     expect(find('invite-decline')).toBeNull();
     click('invite-enter-workbench');
     expect(actions.enter).toHaveBeenCalledTimes(1);
-    expect(actions.leave).toHaveBeenCalledTimes(1);
+    expect(actions.leave).not.toHaveBeenCalled();
     expect(actions.join).not.toHaveBeenCalled();
     expect(card.visible()).toBe(false);
   });

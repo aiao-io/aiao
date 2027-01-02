@@ -57,6 +57,14 @@ import { chooseItem } from '../support/ui-sdk.js';
  * 本文件按 ADMIN-US-225 的角色夹具建账号：五个角色账号都是工作台的成员，追加账号（`extra`）不是，用来当受邀人与邮箱不匹配的人。
  */
 
+/** 这个标签页后退、前进到得了的全部地址（浏览器自己的历史，页面里读不到）。 */
+async function visited(page: Page): Promise<string> {
+  const cdp = await page.context().newCDPSession(page);
+  const { entries } = await cdp.send('Page.getNavigationHistory');
+  await cdp.detach();
+  return entries.map(entry => decodeURIComponent(entry.url)).join('\n');
+}
+
 /** 邀请表单的角色下拉（ui-sdk 下拉的根元素）：取值（`value`）在它上面，收起时选项也在它里面。 */
 const inviteRole = (page: Page) => page.getByTestId('invite-role');
 /** 角色下拉里的一个选项。 */
@@ -322,6 +330,8 @@ test(
     await guest.page.goBack();
     await expect(guest.page).toHaveURL(new RegExp(`${workbenchHome}$`));
     expect(await guest.page.evaluate(() => JSON.stringify(history.state))).not.toContain(issued.token);
+    // 更早的历史里也没有：未登录时被带去登录页，换掉的就是带着邀请打开的那一条
+    expect(await visited(guest.page)).not.toContain(issued.token);
     await accountMenu(guest.page).click();
     await expect(guest.page.getByTestId('account-role')).toContainText(t('编辑者'));
     // 管理员不刷新：邀请记录变为已接受，成员表新增受邀人（界面上与投影里）
@@ -843,7 +853,15 @@ test(
     await expect(card).toContainText(t('当前角色：{v0}。这份邀请不会改变你的角色。', { v0: t('编辑者') }));
     await expect(card.getByTestId('invite-join')).toHaveCount(0);
     await expect(card.getByTestId('invite-decline')).toHaveCount(0);
+    // 卡片跟到每个分区：先去「变更请求」再进入工作台，后退一次回到「变更请求」，没有被换掉
+    await openView(guest.page, '变更请求');
+    await expect(card).toBeVisible();
+    const pulls = guest.page.url();
     await card.getByTestId('invite-enter-workbench').click();
+    await expect(inviteCard(guest.page)).toBeHidden();
+    await expect(guest.page).toHaveURL(new RegExp(`${workbenchHome}$`));
+    await guest.page.goBack();
+    await expect(guest.page).toHaveURL(pulls);
     await expect(inviteCard(guest.page)).toBeHidden();
     await accountMenu(guest.page).click();
     await expect(guest.page.getByTestId('account-role')).toContainText(t('编辑者'));

@@ -1109,6 +1109,12 @@ describe('邀请的落地卡片', () => {
     permissions: ['read', 'edit', 'comment'],
     expiresAt: Date.now() + 86_400_000
   };
+  const alreadyMember: InvitationPreview = {
+    status: 'member',
+    workbench: 'A',
+    currentPermissions: ['read', 'edit', 'comment'],
+    permissions: ['read', 'edit', 'comment', 'review', 'merge']
+  };
   const outsider = (controller: FakeController) => {
     controller.user = alice;
     controller.directoryLoaded = true;
@@ -1284,12 +1290,7 @@ describe('邀请的落地卡片', () => {
     await openAddress();
     const { controller, host, route } = setup(prepared => {
       member(prepared);
-      prepared.previewInvitation.mockResolvedValue({
-        status: 'member',
-        workbench: 'A',
-        currentPermissions: ['read', 'edit', 'comment'],
-        permissions: ['read', 'edit', 'comment', 'review', 'merge']
-      });
+      prepared.previewInvitation.mockResolvedValue(alreadyMember);
     });
     await vi.waitFor(() => expect(card(host).dataset['state']).toBe('member'));
     expect(card(host).textContent).toContain('你已是工作台「A」的成员');
@@ -1302,6 +1303,53 @@ describe('邀请的落地卡片', () => {
     expect(route.replace).toHaveBeenLastCalledWith(workbenchHome);
     expect(location.hash).toBe('');
     expect(shown(host)).toBe(false);
+  });
+
+  it.each([
+    ['进入工作台', 'member', 'invite-enter-workbench'],
+    ['加入', 'joinable', 'invite-join']
+  ] as const)(
+    '卡片开着时先去了别的页面，再点「%s」：当前这一条历史不是邀请，照常新增，不换掉那个页面',
+    async (_name, state, button) => {
+      await openAddress();
+      const { controller, host, route } = setup(prepared => {
+        if (state === 'joinable') return outsider(prepared);
+        member(prepared);
+        prepared.previewInvitation.mockResolvedValue(alreadyMember);
+      });
+      await vi.waitFor(() => expect(card(host).dataset['state']).toBe(state));
+      controller.acceptInvitation.mockImplementationOnce(async () => {
+        controller.workspaces = [teamB];
+        await controller.selectWorkspace(teamB);
+      });
+      history.replaceState(null, '', '/pulls');
+      await settle();
+      route.go('/pulls');
+      route.navigate.mockClear();
+      route.replace.mockClear();
+      action(host, button).click();
+      await vi.waitFor(() => expect(route.navigate.mock.calls).toEqual([[workbenchHome]]));
+      expect(route.replace).not.toHaveBeenCalled();
+    }
+  );
+
+  it('页面上有未保存的输入（订单的处理备注）时点「进入工作台」：提示先保存，留在这一页，只把地址里的邀请换掉——连着两次替换会被拦成一次都没完成，路由器还记着令牌', async () => {
+    const orders = '/orders';
+    history.replaceState(null, '', `${orders}${new URL(link).hash}`);
+    await settle();
+    const { controller, host, route } = setup(prepared => {
+      member(prepared);
+      prepared.previewInvitation.mockResolvedValue(alreadyMember);
+    }, orders);
+    await vi.waitFor(() => expect(card(host).dataset['state']).toBe('member'));
+    reportSpaceUnsaved(true);
+    action(host, 'invite-enter-workbench').click();
+    expect(controller.failure).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsaved' }));
+    expect(route.replace.mock.calls).toEqual([[orders]]);
+    expect(route.navigate).not.toHaveBeenCalled();
+    expect(location.hash).toBe('');
+    expect(shown(host)).toBe(false);
+    reportSpaceUnsaved(false);
   });
 
   it('离线：粘贴框仍在，卡片写明查看邀请需要联网，不读预览；联网后不用刷新即显示内容', async () => {
