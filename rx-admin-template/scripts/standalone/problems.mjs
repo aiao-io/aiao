@@ -104,7 +104,7 @@ export function switchProblems(files, { outside, entries, allowlist, atSwitch })
 /**
  * 核对改写好的整棵树。
  *
- * @param {import('./rules.mjs').Files} files `convert()` 的结果
+ * @param {import('./rules.mjs').Files} files `convertSteps()` 最后一步的结果
  * @param {object} context
  * @param {Map<string, string>} context.outside 留在平台仓库的 Nx 项目：名称 → 目录
  * @param {Map<string, { version: string, spec: string }>} context.packages

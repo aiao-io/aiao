@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -13,15 +13,7 @@ import {
   emptyDirectory,
   run
 } from './sandbox.mjs';
-
-const temporary = async use => {
-  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'standalone-sandbox-')));
-  try {
-    await use(directory);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-};
+import { temporary } from './temporary.testing.mjs';
 
 describe('副本与本仓库隔开', () => {
   it('不带会把命令引回本仓库的环境变量：git、nx、npm 的设置，与 PATH 里本仓库的目录', () => {

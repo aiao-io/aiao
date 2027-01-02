@@ -4,11 +4,10 @@
  * 只看 Markdown，代码里的样例不算。部署与计划的证据是当时的记录，那里的 JSON 不动。
  */
 import path from 'node:path';
-import { aiaoRepository, linksIn, parseAiaoAddress, unpinnedProblem } from '../requirements-consistency.mjs';
+import { aiaoRepository, isAddress, linksIn, parseAiaoAddress, unpinnedProblem } from '../requirements-consistency.mjs';
 import { product } from './hoist.mjs';
 
 const { dirname, join, relative } = path.posix;
-const isAddress = link => /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(link);
 const isDocument = ([file, content]) => file.endsWith('.md') && typeof content === 'string';
 
 const splitAnchor = link => {

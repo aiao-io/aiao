@@ -4,6 +4,7 @@
  */
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { title } from './convert.mjs';
 import { product } from './hoist.mjs';
 import { installedProblems, lockProblems } from './installed.mjs';
 import { cloneRepository, commitAll, createRepository, gitIn } from './sandbox.mjs';
@@ -68,7 +69,7 @@ export async function prepareCopy(directory, { steps, tree, env, packages, rootL
   // CI 里 pnpm 默认不许改锁文件
   if (!run('pnpm', ['install', '--lockfile-only', '--no-frozen-lockfile'], { cwd: repository, env }))
     return ['锁文件没有裁出来'];
-  commitAll(repository, env, '锁文件按新仓库的依赖裁掉多余的');
+  commitAll(repository, env, title('锁文件按新仓库的依赖裁掉多余的'));
   cloneRepository(repository, copy, env);
   if (!run('pnpm', ['install', '--frozen-lockfile'], { cwd: copy, env })) return ['安装失败'];
   return copyProblems(copy, { env, packages, rootLock });

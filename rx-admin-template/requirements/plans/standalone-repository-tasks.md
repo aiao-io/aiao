@@ -345,7 +345,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 
 **T29 建仓与设置**（在 GitHub 上操作，产品负责人已授权，见 K8）
 
-- 先推一个初始提交：`LICENSE`（MIT）、只有 `gate` 任务的最小 `ci.yml`、照 aiao-media 写的 `pr-title.yml`，连同它要的 `scripts/commit-lint.mjs`、`commitizen.mjs` 与 `workspace.mjs`。scope 清单要另写：本仓库的那一份不认模板的各个项目。开一个测试 PR 确认两项检查都会报告结果，再把它们设成必过项。
+- 先推一个初始提交：`LICENSE`（MIT）、只有 `gate` 任务的最小 `ci.yml`、照 aiao-media 写的 `pr-title.yml`，连同它要的 `scripts/commit-lint.mjs`、`commitizen.mjs` 与 `workspace.mjs`。scope 清单要另写：本仓库的那一份不认模板的各个项目。这项检查连 PR 里每个提交的标题一起查，T31～T33 由脚本写出的提交都以 `chore(rx-admin-template):` 开头，清单里要有这个 scope。开一个测试 PR 确认两项检查都会报告结果，再把它们设成必过项。
 - 禁止强推和删分支；工作流令牌默认只读；打开依赖图、Dependabot、密钥扫描。
 - T31～T34 放在一个 PR 里完成，用合并提交或变基合入，不用 squash，否则两次导入会并成一个提交。
 - 不要写 `nxCloudId`，那是本仓库的 Nx Cloud 工作区；也不要把组织级密钥 `NX_CLOUD_ACCESS_TOKEN` 传给工作流，它指向一个已经不存在的工作区，传了会让所有任务变红。

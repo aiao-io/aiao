@@ -9,7 +9,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createReferenceScanner } from './boundary/references.mjs';
-import { linksIn } from './requirements-consistency.mjs';
+import { isAddress, linksIn } from './requirements-consistency.mjs';
 
 const { dirname, join, relative } = path.posix;
 /**
@@ -20,7 +20,6 @@ const unscanned =
   /^(?:requirements|deploy\/evidence|patches|vendor)\/|^pnpm-(?:lock|workspace)\.yaml$|^scripts\/check-boundary\.spec\.mjs$/;
 const isDocument = file => file.endsWith('.md');
 const isCode = file => !isDocument(file) && !unscanned.test(file);
-const isAddress = link => /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(link);
 
 /** 扫描时把本仓库放在这个位置：离开它的路径以 `..` 开头，正好是相对仓库根的写法。用一个没有人会写的名字，免得和旁边真有的目录撞上。 */
 const here = '../本仓库';

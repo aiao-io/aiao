@@ -24,7 +24,12 @@ import { overridePlatform, rootFiles } from './root-config.mjs';
  */
 export const underProduct = files => new Map([...files].map(([file, content]) => [`${product}/${file}`, content]));
 
+/** 提交标题。新仓库的 PR 标题检查连 PR 里每个提交的标题一起查（T29），scope 用产品根的 Nx 项目名。 */
+export const title = subject => `chore(${product}): ${subject}`;
+
 /**
+ * 分步改写，最后一步就是改好的样子。
+ *
  * @param {import('./rules.mjs').Files} files 产品目录里的文件，路径相对产品根
  * @param {object} options
  * @param {(file: string) => string} options.root 读仓库根的一个文件
@@ -43,23 +48,14 @@ export function convertSteps(files, { root, outside, packages, vendored, source,
   const detached = new Map([...overridePlatform(detach(hoisted, { outside, packages }), packages), ...vendored]);
   return [
     {
-      message: `导入 ${product}/，配上精简过的根配置\n\n来源：${aiaoRepository}/tree/${source.commit}/${product}`,
+      message: `${title(`导入 ${product}/，配上精简过的根配置`)}\n\n来源：${aiaoRepository}/tree/${source.commit}/${product}`,
       files: new Map([...underProduct(files), ...atRoot])
     },
-    { message: '把产品根提到仓库根', files: hoisted },
-    { message: '断开平台源码，平台包按包安装', files: detached },
+    { message: title('把产品根提到仓库根'), files: hoisted },
+    { message: title('断开平台源码，平台包按包安装'), files: detached },
     {
-      message: '文档改成新仓库的说法，指向 aiao 的链接固定到来源提交',
+      message: title('文档改成新仓库的说法，指向 aiao 的链接固定到来源提交'),
       files: pinLinks(rewriteDocuments(detached, finished), source)
     }
   ];
 }
-
-/**
- * 四步都做完的样子。
- *
- * @param {import('./rules.mjs').Files} files
- * @param {Parameters<typeof convertSteps>[1]} options
- * @returns {import('./rules.mjs').Files}
- */
-export const convert = (files, options) => convertSteps(files, options).at(-1).files;

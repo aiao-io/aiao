@@ -4,6 +4,7 @@ import {
   acIdsOf,
   checkFrontmatter,
   headingSlug,
+  isAddress,
   linksIn,
   maskCode,
   parseFrontmatter,
@@ -43,6 +44,12 @@ test('linksIn 认行内、引用式与 HTML 的链接，按原文的位置排；
     ['a.md', 'c d.md', 'e.md']
   );
   for (const { target, index } of links) assert.equal(text.slice(index, index + target.length), target);
+});
+
+test('isAddress 认网址、协议相对的地址与页内标题，文件路径不算', () => {
+  for (const link of ['https://example.com/a.md', 'mailto:a@example.com', '//example.com/a', '#标题'])
+    assert.ok(isAddress(link), link);
+  for (const link of ['a.md', './a.md#标题', '../a.md', 'docs/a:b.md']) assert.ok(!isAddress(link), link);
 });
 
 test('unpinnedProblem 只拦指向 aiao 仓库文件、又没写完整提交号的地址', () => {

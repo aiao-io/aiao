@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { it } from 'node:test';
 import { productRoot, workspaceRoot } from '../../deploy/scripts/lib/paths.mjs';
 import { addedText } from './hoist.mjs';
 import { assertStandalone, cleanEnvironment, commitAll, createRepository } from './sandbox.mjs';
+import { temporary } from './temporary.testing.mjs';
 import { writeTree } from './tree.mjs';
 
 const script = 'scripts/check-boundary.mjs';
@@ -35,9 +35,8 @@ const files = new Map([
 ]);
 
 /** 一个只有越界检查的新仓库，旁边放着别的文件；依赖只接上扫描要的 TypeScript。 */
-async function newRepository(use) {
-  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'standalone-boundary-')));
-  try {
+const newRepository = use =>
+  temporary(async directory => {
     assertStandalone(directory);
     const root = path.join(directory, 'work/repository');
     const env = { ...cleanEnvironment(workspaceRoot, root, process.env), NODE_TEST_CONTEXT: undefined };
@@ -52,10 +51,7 @@ async function newRepository(use) {
     commitAll(root, env, '新仓库');
     const node = (...args) => spawnSync(process.execPath, args, { cwd: root, env, encoding: 'utf8' });
     await use({ root, node });
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
+  });
 
 it('随新仓库走的越界检查，自己的用例在新仓库里通过', () =>
   newRepository(async ({ node }) => {

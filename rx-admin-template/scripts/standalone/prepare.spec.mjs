@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { packages } from './fixture.testing.mjs';
 import { product } from './hoist.mjs';
 import { prepareCopy, writeRepository } from './prepare.mjs';
-import { cleanEnvironment, commitAll, createRepository } from './sandbox.mjs';
+import { cleanEnvironment, commitAll, createRepository, gitIn } from './sandbox.mjs';
+import { temporary } from './temporary.testing.mjs';
 import { readDirectory, writeTree } from './tree.mjs';
 
 const inProduct = files => new Map([...files].map(([file, content]) => [`${product}/${file}`, content]));
@@ -23,32 +22,22 @@ const steps = [
 ];
 
 /** 一个来源仓库、一个空的工作目录，与在里面跑 git 的函数。 */
-async function temporary(use) {
-  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'standalone-prepare-')));
-  const env = cleanEnvironment('/repo', path.join(directory, 'work/copy'), process.env);
-  const git = (cwd, ...args) =>
-    execFileSync('git', args, { cwd: path.join(directory, cwd), encoding: 'utf8', env }).trim();
-  try {
-    await mkdir(path.join(directory, 'source'));
-    await mkdir(path.join(directory, 'work'));
-    createRepository(path.join(directory, 'source'), env);
-    await writeTree(path.join(directory, 'source'), inProduct(original));
-    commitAll(path.join(directory, 'source'), env, '来源');
-    await use({
-      directory,
-      work: path.join(directory, 'work'),
-      env,
-      git,
-      tree: git('source', 'rev-parse', `HEAD:${product}`)
-    });
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
+const withSource = use =>
+  temporary(async directory => {
+    const [source, work] = ['source', 'work'].map(name => path.join(directory, name));
+    const env = cleanEnvironment('/repo', path.join(work, 'copy'), process.env);
+    const git = (cwd, ...args) => gitIn(path.join(directory, cwd), env)(...args);
+    await mkdir(source);
+    await mkdir(work);
+    createRepository(source, env);
+    await writeTree(source, inProduct(original));
+    commitAll(source, env, '来源');
+    await use({ directory, work, env, git, tree: git('source', 'rev-parse', `HEAD:${product}`) });
+  });
 
 describe('把改写的每一步写成一个提交', () => {
   it('提交与步骤一一对应；第一个提交里产品目录的树与来源提交的相同；重跑一遍，每一步的树都相同', () =>
-    temporary(async ({ directory, work, env, git, tree }) => {
+    withSource(async ({ directory, work, env, git, tree }) => {
       assert.deepEqual(readDirectory(path.join(directory, 'source'), 'HEAD', product), original);
       const trees = [];
       for (const name of ['a', 'b']) {
@@ -68,7 +57,7 @@ describe('把改写的每一步写成一个提交', () => {
     }));
 
   it('导入的和来源提交不是逐字相同时停下', () =>
-    temporary(async ({ work, env, tree }) => {
+    withSource(async ({ work, env, tree }) => {
       const [imported, ...rest] = steps;
       const edited = new Map(imported.files).set(`${product}/apps/a.mjs`, 'export const a = 2;\n');
       const changed = [{ ...imported, files: edited }, ...rest];
@@ -76,7 +65,7 @@ describe('把改写的每一步写成一个提交', () => {
     }));
 
   it('忽略规则盖住了要带走的文件时停下，逐个列出：强行加进去的话，别人克隆之后再加同类文件就会漏', () =>
-    temporary(async ({ work, env, tree }) => {
+    withSource(async ({ work, env, tree }) => {
       const hidden = [steps[0], { ...steps[1], files: new Map(steps[1].files).set('deploy/.env.local', '') }];
       await assert.rejects(writeRepository(work, { steps: hidden, tree, env }), /deploy\/\.env\.local/);
     }));
@@ -105,19 +94,21 @@ describe('写出仓库、裁锁文件、克隆、在克隆里装', () => {
   }
 
   it('先在写出的仓库里裁锁文件、单独提交，再克隆到旁边，在克隆里按锁文件原样安装', () =>
-    temporary(async context => {
+    withSource(async context => {
       const { git, work } = context;
       assert.deepEqual(await prepare(context), {
         problems: [],
         calls: ['repository pnpm install --lockfile-only --no-frozen-lockfile', 'copy pnpm install --frozen-lockfile']
       });
-      assert.equal(git('work/copy', 'log', '--format=%s').split('\n').length, steps.length + 1);
+      const titles = git('work/copy', 'log', '--format=%s').split('\n');
+      assert.equal(titles.length, steps.length + 1);
+      assert.match(titles[0], /^chore\(rx-admin-template\): \S/);
       assert.equal(git('work/copy', 'diff', '--name-only', 'HEAD~1', 'HEAD'), 'pnpm-lock.yaml');
       assert.equal(readFileSync(path.join(work, 'copy/pnpm-lock.yaml'), 'utf8'), locked);
     }));
 
   it('锁文件没有裁出来就不克隆，安装失败就不核对装了什么', () =>
-    temporary(async context => {
+    withSource(async context => {
       const { problems } = await prepare(context, { failing: '--lockfile-only' });
       assert.deepEqual(problems, ['锁文件没有裁出来']);
       assert.equal(existsSync(path.join(context.work, 'copy')), false);
@@ -126,7 +117,7 @@ describe('写出仓库、裁锁文件、克隆、在克隆里装', () => {
     }));
 
   it('安装改动了入库的文件，报出来：别人克隆之后一装就是脏的', () =>
-    temporary(async context => {
+    withSource(async context => {
       const onInstall = copy => appendFileSync(path.join(copy, 'apps/a.mjs'), '// 改动\n');
       const { problems } = await prepare(context, { onInstall });
       assert.equal(problems.length, 1, problems.join('\n'));
