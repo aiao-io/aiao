@@ -176,6 +176,16 @@ const rulesFor = ({ outside, packages }) => [
     edit: replaceEach([[/'(?:\.\.\/)+packages\/rx-admin\/src\/bootstrap\.ts'/, "'@aiao/rx-admin'"]])
   },
   {
+    reason: '组件包自己的样式单独打成一份，构建产物不引用它，由应用引入',
+    files: ['apps/react/src/main.tsx'],
+    edit: replaceEach([["import './styles.css';", "import '@aiao/rx-model-react/index.css';\nimport './styles.css';"]])
+  },
+  {
+    reason: '组件包自己的样式单独打成一份，构建产物不引用它，由应用引入',
+    files: ['apps/vue/src/main.ts'],
+    edit: replaceEach([["import './styles.css';", "import '@aiao/rx-model-vue/index.css';\nimport './styles.css';"]])
+  },
+  {
     reason: '单测按包名取平台包',
     files: /(?:^|\/)vitest\.[\w.]*config\.mts$|\/vitest\.config\.mts$/,
     edit: detachVitest

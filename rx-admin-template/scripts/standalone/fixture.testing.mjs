@@ -205,6 +205,8 @@ export default {
       'apps/angular/package.json': json({
         dependencies: { '@aiao/rx-admin': 'workspace:*', '@aiao/rx-admin-template-orders': 'workspace:*' }
       }),
+      'apps/react/src/main.tsx': "import { routes } from './app/router';\n\nimport './styles.css';\n",
+      'apps/vue/src/main.ts': "import App from './app/App.vue';\nimport './styles.css';\n",
       'apps/react/vite.config.mts': viteConfig,
       'apps/vue/vite.config.mts': viteConfig,
       'packages/orders/vitest.config.mts': vitestConfig,

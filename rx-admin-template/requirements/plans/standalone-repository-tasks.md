@@ -375,6 +375,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
   - 删掉指向平台包的 `tsconfig` 引用、`@aiao/source` 条件与测试别名，构建配置改用 `@aiao/rx-admin` 的 `createBootstrapScript`；`workspace:*` 换成确切版本。
   - 协作包换成 `vendor/` 里的文件，登记由打包的 `manifest.json` 生成。
   - 删掉指向留在本仓库的项目的 Nx 依赖，与 `inputs` 里指向 `packages/` 平台包、`docker/` 的路径，平台那一侧改由锁文件与 `vendor/` 里的协作包文件触发；sqlite-wasm 的资源目录从装好的依赖里取。
+  - React 与 Vue 的入口引入 `@aiao/rx-model-react`、`@aiao/rx-model-vue` 的 `index.css`。组件自己的样式在这两个包里单独打成一份，构建产物不引用它；在本仓库里组件取源码，样式自己带进来，所以一直没有引入也看不出来，T27 的预演里弹窗因此错位。装好之后还会核对：有界面的应用用到的平台包带着样式的，都要引入。
   - 去掉只在本仓库有用的 `standalone-check`、改写脚本和两份清单；`check-boundary.mjs` 只留「不许离开仓库」这一项。
 - 还要做的：`@aiao/*` 从预演用的 tgz 换成 npm 上的 0.1.0，去掉它们的 override，重新裁锁文件。协作包从发布标签打，不能带没提交的改动。
 - 点名的 Nx 依赖在不在，不能靠 Nx 自己报。`implicitDependencies` 指着不存在的项目，它直接报错；`dependsOn` 指着不存在的，它多半只警告，点名几个项目的只要还剩一个，连警告都没有，前置任务会无声消失。独立安装检查按副本的项目图逐条核对，点名的项目与目标少一个就报出；它不带走，新仓库的 CI 要有同样的核对，归 T34。

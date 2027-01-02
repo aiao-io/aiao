@@ -74,6 +74,14 @@ describe('断开平台源码（T32）', () => {
     });
   });
 
+  it('React 与 Vue 的入口引入组件包自己的样式：包的构建产物不引用它，源码里是组件自己带进来的', () => {
+    for (const [file, name] of [
+      ['apps/react/src/main.tsx', '@aiao/rx-model-react'],
+      ['apps/vue/src/main.ts', '@aiao/rx-model-vue']
+    ])
+      assert.match(text(file), new RegExp(`^import '${name}/index\\.css';\nimport '\\./styles\\.css';$`, 'm'), file);
+  });
+
   it('单测不再指到源码，改由 Vite 处理平台包；构建配置按包名取启动脚本', () => {
     for (const app of ['packages/orders', 'apps/angular', 'apps/storefront']) {
       const config = text(`${app}/vitest.config.mts`);
