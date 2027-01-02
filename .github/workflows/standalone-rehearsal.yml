@@ -63,7 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           matrix=$(node scripts/ci/plan-e2e-jobs.mjs --local=rx-admin-template-fullstack-e2e --remote= --desktop=false |
-            jq -ce '.include |= map(select(.playwrightProject | contains("react")))')
+            node -e 'const { include } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              console.log(JSON.stringify({ include: include.filter(job => job.playwrightProject.includes("react")) }));')
           echo "react_matrix=$matrix" >> "$GITHUB_OUTPUT"
 
       # 打协作包时拿发布标签里的平台源码比对；--no-filter 的原因见 ci-template.yml 里 extras 的同名步骤

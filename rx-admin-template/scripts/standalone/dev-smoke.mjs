@@ -49,7 +49,7 @@ const watchTime = 5_000;
  * @throws 做完之前命令自己退出了
  */
 export async function whileRunning([command, ...args], options, use) {
-  // 自成一个进程组：信号发给整组，它起的开发服务器一起收到，和在终端里按 Ctrl-C 一样
+  // 自成一个进程组：信号发给整组，pnpm 与 nx 都收到，开发服务器由 nx 收掉，和在终端里按 Ctrl-C 一样
   const child = spawn(command, args, { ...options, stdio: 'inherit', detached: true });
   const exited = once(child, 'exit');
   const early = exited.then(([code, signal]) => {

@@ -356,10 +356,10 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T30 冻结**
 
 - 冻结提交优先取 `v0.1.0` 所在的提交。取更晚的提交时，它到标签之间，`packages/`、`docker/sql`、`apps/rx-collaboration-e2e` 只允许有发布登记生成的文件，否则模板对着的是没发布的平台代码。
-- 在这个提交上跑绿 `main` 全量、部署验收与误授权演练。记下 Nx 项目与目标清单、依赖图，以及单测、集成、各 Playwright 项目的用例数与跳过数，存成新仓库的 `requirements/plans/evidence/split-baseline-<日期>.json`，随 T31～T34 的 PR 提交。
+- 在这个提交上跑绿 `main` 全量、部署验收与误授权演练。再从它推一条 `rehearse/**` 分支，跑绿整体预演（见 T27）：T27 之后模板还在改，部署与开发环境搬成仓库根之后能不能用，只有它查，不能拿 T27 那次的结果代替。记下 Nx 项目与目标清单、依赖图，以及单测、集成、各 Playwright 项目的用例数与跳过数，存成新仓库的 `requirements/plans/evidence/split-baseline-<日期>.json`，随 T31～T34 的 PR 提交。
 - 宣布冻结：之后不再合入改动 `rx-admin-template/` 的 PR。非修不可的，先在本仓库修，再重新选冻结提交。
 - 处理没合并的分支：`wip/admin-us-290-phase-e2` 与 `backup/lifted-commands-golden` 有没进 `main` 的内容，也没有 PR，由产品负责人决定留不留。
-- 完成标准：对照数据已保存，冻结提交上三套检查都绿。
+- 完成标准：对照数据已保存，冻结提交上三套检查与整体预演都绿。
 
 **T31 导入**
 
