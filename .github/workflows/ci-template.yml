@@ -429,7 +429,7 @@ jobs:
             LAZY_BACKEND_JSON='[]'
           fi
 
-          # 合入 main 的内容与 PR 上测过的完全相同时不重跑 e2e（判据见 scripts/ci/verified-e2e.mjs）。
+          # 合入 main 的内容与 PR 上测过的完全相同时，不重跑 e2e，也不重跑模板的独立安装检查（判据见 scripts/ci/verified-e2e.mjs）。
           # run-many 不查：工具链、CI 与 Docker 的改动在 PR 上只跑了 affected，main 的整仓门禁要照跑；手动运行也走这一支。
           # PR 只在桌面链路变了时才跑 Electron e2e，main 不套这层过滤：PR 没跑过的那一项在这里补上。
           E2E_VERIFIED=false
@@ -439,6 +439,7 @@ jobs:
           if [ "$E2E_VERIFIED" = "true" ]; then
             E2E_REMOTE_JSON='[]'
             ADMIN_EDGE_JSON='[]'
+            STANDALONE_JSON='[]'
             if [ -n "$(git diff --name-only "$NX_BASE" HEAD -- "${DESKTOP_PATHS[@]}")" ]; then
               E2E_JSON='[]'
             else
@@ -603,7 +604,7 @@ jobs:
             echo
             echo "need_benchmark: \`$NEED_BENCHMARK\`"
             echo
-            echo "e2e_verified: \`$E2E_VERIFIED\`（true 时同样的内容已在 PR 上跑过 e2e，这一轮不重跑）"
+            echo "e2e_verified: \`$E2E_VERIFIED\`（true 时同样的内容已在 PR 上跑过 e2e 与 standalone，这一轮不重跑）"
 
             # job 名里只有 label（`test (rx-adapter-pglite +8)`），lane 序号只在
             # artifact 名里（`coverage-lane-t1`）。这张表是两者唯一的映射，

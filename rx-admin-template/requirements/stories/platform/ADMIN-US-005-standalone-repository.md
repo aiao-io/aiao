@@ -59,10 +59,11 @@ capabilities: [rx:US-345, rx:US-605, rx:US-606]
 还没通过的（任务编号见[拆分计划](../../plans/standalone-repository-tasks.md)）：
 
 - AC#9：除了核对链接，两道检查都不再读 aiao 的文件。平台故事只认提交进来的清单（`scripts/check-requirements.spec.mjs`「平台故事只认清单里有的编号」那一条），平台包的用例只认随协作包交付的清单，少了被引用的一条就变红（`scripts/check-ac-continuity.spec.mjs`「平台包的用例、文件与 Nx 目标只认随协作包交付的清单」那一条）。差的是需求检查：文档里还有指向 aiao 的相对链接，旁边没有 aiao 时会逐条报错；T33 改完之后在新仓库里验。
-- AC#2：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../scripts/standalone/check.mjs)）把模板已提交的文件复制到仓库外，改写路径，用平台打出来的 tgz 安装，再跑 lint、类型检查、构建与单测，都通过之后在同一份副本上跑订单包与商城服务的集成用例（真 PostgreSQL），以及带 `@edge` 标签的那组全栈用例（名单与理由见 [edge.ts](../../../apps/fullstack-e2e/e2e/support/edge.ts)，只跑 React 一端，Node 与 Edge 两种命令入口各一遍）。CI 的 standalone job 跑它，`gate` 把它算进必过项。**等 CI 跑绿**：后两样还没有在 CI 上跑过，跑绿之前这一条不算通过。
+- AC#2：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../scripts/standalone/check.mjs)）把模板已提交的文件复制到仓库外，改写路径，用平台打出来的 tgz 安装，再跑 lint、类型检查、构建与单测，都通过之后在同一份副本上跑订单包与商城服务的集成用例（真 PostgreSQL），以及带 `@edge` 标签的那组全栈用例（名单与理由见 [edge.ts](../../../apps/fullstack-e2e/e2e/support/edge.ts)，只跑 React 一端，Node 与 Edge 两种命令入口各一遍）。CI 的 standalone job 跑它，`gate` 把它算进必过项；合入 main 的内容已经在 PR 上测过时不重跑。**等 CI 跑绿**：后两样还没有在 CI 上跑过，跑绿之前这一条不算通过。
   - 本机复验要 Docker 与 Playwright 的 Chromium，缺了直接报错；`node rx-admin-template/scripts/standalone/check.mjs --without-docker` 只跑不要 Docker 的，报告里逐个列出没跑的，不算通过。
   - 装好之后核对每个平台包都来自 tgz、只有一份，类型检查读到的文件都在副本里；`scripts/standalone/installed.spec.mjs`「同号的平台包从 npm 装到、或者装的是另一份 tgz，都报出来」「同一个平台包装出两份、有链接指到副本外面，都报出来」核对这些断言会变红。模板不再引用协作包没有交付的文件（[allowlist.json](../../../scripts/boundary/allowlist.json) 已清空）。
   - 改写之后，配置与脚本里按自己位置找的路径都要落在副本里，起栈之前要的应用产物都要由前置构建写出来：`scripts/standalone/runtime.spec.mjs` 用真的模板核对，缺一项就报出。
+  - 文档里指向 aiao 仓库的地址要写完整的提交号。只改需求文档的 PR 不跑这道检查，由 `requirements-check` 拦下：`scripts/check-requirements.spec.mjs`「指向 aiao 仓库的地址要写提交号」那一条。
   - 模板的每个 Nx 目标都要有下落：跑到，或者在 [pending.json](../../../scripts/standalone/pending.json) 里写明为什么不跑。部署栈与对着部署地址跑的归 T27 的整体预演。
 - 其余还没有开始：AC#3 由 T31～T33 补，AC#4、AC#6、AC#7 由 T34 补，AC#5 由 T29 补，AC#8 由 T35 补，AC#10 在 T38 删除模板之前核对。
 

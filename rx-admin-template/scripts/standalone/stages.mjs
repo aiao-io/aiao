@@ -1,7 +1,7 @@
 /** 副本里分批跑的 Nx 任务：先跑不要 Docker 的检查，都通过了再在同一份副本上跑要 Docker 的。 */
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { changedFiles, snapshot } from '../../../scripts/audit/lib/directory-snapshot.mjs';
+import { describeChanges, snapshot } from '../../../scripts/audit/lib/directory-snapshot.mjs';
 
 /**
  * @typedef {object} Stage
@@ -90,7 +90,8 @@ export function runTasks(stage, { copy, env, results, run }) {
 }
 
 /**
- * 跑一批，并核对装好的协作包一个文件都没变：栈的状态文件与报告该写在临时目录里，不写进 node_modules（US-345 AC#5）。
+ * 跑一批，并核对没有往装好的协作包里写过东西：栈的状态文件与报告该写在临时目录里，不写进 node_modules（US-345 AC#5）。状态文件在这一批
+ * 跑完之前就由删栈脚本删掉了，所以写完又删的也要报。
  *
  * @param {Stage} stage
  * @param {Context} context
@@ -100,7 +101,7 @@ export async function runOnInstalled(stage, context) {
   const installed = await realpath(path.join(context.copy, collaboration));
   const before = await snapshot(installed);
   const problems = runTasks(stage, context);
-  const changed = changedFiles(before, await snapshot(installed));
+  const changed = describeChanges(before, await snapshot(installed));
   if (changed.length) problems.push(`${stage.title}改动了装好的协作包：${changed.join('、')}`);
   return problems;
 }

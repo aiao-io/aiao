@@ -66,10 +66,10 @@ tags: [collaboration, packaging, testing, deploy]
 还没通过的：
 
 - AC#5：**等 CI 跑绿**。范围里写的「应用可以传入自己的安装目录、夹具与服务」，服务这一项由 T11 补上了，带服务的一遍现在由管理台模板的独立安装检查跑，还没有在 CI 上跑过，跑绿之前这一条不算满足。
-  - 守着它的检查：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../rx-admin-template/scripts/standalone/check.mjs)），要 Docker，CI 的 standalone job 跑它，`gate` 把它算进必过项。它把模板复制到仓库外，装上协作包的 tgz，用包里的命令起栈，带着模板自己的安装目录、夹具与商城服务跑浏览器用例，Node 与 Edge 两种命令入口各一遍。每一遍跑完都核对装好的协作包一个文件都没变，变了就报出是哪个（`rx-admin-template/scripts/standalone/stages.spec.mjs`）。
+  - 守着它的检查：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../rx-admin-template/scripts/standalone/check.mjs)），要 Docker，CI 的 standalone job 跑它，`gate` 把它算进必过项。它把模板复制到仓库外，装上协作包的 tgz，用包里的命令起栈，带着模板自己的安装目录、夹具与商城服务跑浏览器用例，Node 与 Edge 两种命令入口各一遍。每一遍跑完都核对没有往装好的协作包里写过东西：留下的报出是哪个文件；状态文件在删栈时就会被删掉，这种写完又删的报出是哪个目录（`rx-admin-template/scripts/standalone/stages.spec.mjs`、`scripts/audit/lib/directory-snapshot.spec.mjs`）。
   - 应用自己的服务写在 `E2eApp.services` 里，和协作服务同一种模式地起：Node 模式在本进程里，Edge 模式每个服务单独一个函数容器，只拿到公开的配置。写错的项在起栈之前报出：`packages/rx-collaboration/tests/e2e-app.spec.ts`；起停与转发：`packages/rx-collaboration/tests/e2e-services.spec.ts`。本仓库的模板用它起商城服务。
   - 命令 `rx-admin-collaboration-e2e` 随包交付，带着栈的 compose 文件与脚本；用法见 README「[在一次性栈上跑全栈用例](../../../packages/rx-collaboration/README.md#在一次性栈上跑全栈用例)」。
-  - 仓库外的项目装上 tgz，用它起全栈环境跑协作包自己的浏览器用例，Node 与 Edge 两种命令入口都通过；跑完装好的包一个文件都没变，栈的状态文件写在临时目录并已删掉。这一遍不带应用自己的服务。复验：`pnpm nx run rx-collaboration-e2e:e2e-packed`，要 Docker，CI 不跑。
+  - 仓库外的项目装上 tgz，用它起全栈环境跑协作包自己的浏览器用例，Node 与 Edge 两种命令入口都通过；跑完装好的包一个文件都没变，栈的状态文件写在临时目录并已删掉。这一遍不带应用自己的服务。复验：`pnpm nx run rx-collaboration-e2e:e2e-packed`，要 Docker，CI 不跑。核对后来加严了，写完又删的也算，加严之后还没有重跑过。
   - 包里的命令缺了文件、装好之后去找宿主仓库的 `docker/`，都会报出：`packages/rx-collaboration/tests/stack-command.spec.ts`（`pnpm nx test rx-collaboration`）与 `pack-consumer`。
   - 本仓库的两个 e2e 项目也用这个命令；模板再引用协作包的 `scripts/`，越界检查就失败（T15 的登记已清空）。
 

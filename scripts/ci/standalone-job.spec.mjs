@@ -36,6 +36,28 @@ test('setup 按任务级 affected 判断要不要跑，写进 job 输出与运�
   assert.match(setup, /\| standalone-check \| \$\(jq -r 'length' <<<"\$STANDALONE_JSON"\) \|/);
 });
 
+test('合入 main 的内容已经在 PR 上测过时，与 e2e 一样不重跑：在算出来之后、写进输出之前清空', () => {
+  const setup = jobBlock('setup');
+  const reused = setup.match(/if \[ "\$E2E_VERIFIED" = "true" \]; then\n([\s\S]*?)\n {10}fi\n/);
+  assert.match(reused[1], /^ {12}STANDALONE_JSON='\[\]'$/m);
+  assert.deepEqual(
+    [...setup.matchAll(/^ +STANDALONE_JSON=(.+)$/gm)].map(([, value]) => value),
+    ['$(projects_json standalone-check)', "'[]'"]
+  );
+  const output = setup.indexOf('echo "has_standalone=');
+  assert.ok(reused.index < output, '清空要排在写输出之前');
+});
+
+test('PR 上红了时不留「测过」的记录：gate 先核对各 job 的结果，都通过才写', () => {
+  const gate = jobBlock('gate');
+  const steps = gate.split(/^ {6}- /m).slice(1);
+  assert.match(steps[0], /^name: Assert all jobs green\n/);
+  assert.match(steps[0], /^ {10}check standalone +"\$\{\{ needs\.standalone\.result \}\}"/m);
+  const records = steps.filter(step => step.includes('e2e_verified_name'));
+  assert.equal(records.length, 2, '写记录与上传记录');
+  for (const record of records) assert.match(record, /^ {8}if: \$\{\{ success\(\) && /m);
+});
+
 /** 某个 step（`      - ` 开头的一块）里含 `marker` 的那一个。 */
 const stepWith = (job, marker) => {
   const step = job.split(/^ {6}- /m).find(block => block.includes(marker));

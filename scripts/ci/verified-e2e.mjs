@@ -1,7 +1,7 @@
 /**
  * scripts/ci/verified-e2e.mjs
  *
- * 合入 main 之后，内容与 PR 上测过的完全相同时不再重跑 e2e（2026-12-24 实测 e2e 占一轮机时的八成）。
+ * 合入 main 之后，内容与 PR 上测过的完全相同时不再重跑 e2e（2026-12-24 实测 e2e 占一轮机时的八成）与模板的独立安装检查（standalone）。
  *
  * PR 的 gate 全部通过之后留一个产物，名字是「工作树内容 + 比较基线」：
  *   e2e-verified-<HEAD 的 tree>-<NX_BASE>
@@ -9,7 +9,7 @@
  * 两者相同，说明这个 PR 跑过的 affected 范围恰好是 main 这一轮要跑的，范围之外的在基线上已经通过。
  * 基线不同（上一轮 main 没通过、被后来的推送顶掉，或合并前 main 又前进了）时名字对不上，照常全跑。
  *
- * 只跳过 e2e，而且只在 main 也按 affected 跑时跳过。lint、build、单测与覆盖率照跑：main 要写构建缓存与覆盖率基线。
+ * 只跳过这两样，而且只在 main 也按 affected 跑时跳过。lint、build、单测与覆盖率照跑：main 要写构建缓存与覆盖率基线。
  *
  * 用法：
  *   node scripts/ci/verified-e2e.mjs --name   stdout 是产物名；NX_BASE 不是完整的提交号时是空行
@@ -66,7 +66,7 @@ const githubApi =
     return response.json();
   };
 
-/** 查不到或查询出错都回答 false：多跑一遍 e2e，不会漏测。 */
+/** 查不到或查询出错都回答 false：多跑一遍，不会漏测。 */
 async function find(name) {
   try {
     const run = await findVerifiedRun(name, githubApi(process.env));

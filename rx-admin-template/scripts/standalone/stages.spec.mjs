@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -97,6 +97,8 @@ describe('在装好的那一份上跑', () => {
     try {
       await mkdir(path.join(installed, 'docker'), { recursive: true });
       await writeFile(path.join(installed, 'docker/up.sh'), '');
+      // 装好是很早以前的事：有的文件系统时间戳隔几毫秒才走一格，刚建好就写看不出变化
+      await utimes(path.join(installed, 'docker'), new Date(0), new Date(0));
       await mkdir(path.join(copy, 'node_modules/@aiao'));
       await symlink(installed, path.join(copy, 'node_modules/@aiao/rx-collaboration'));
       await use({ copy, installed });
@@ -125,17 +127,32 @@ describe('在装好的那一份上跑', () => {
     assert.match(problems[0], /Edge/);
   });
 
-  it('跑完核对装好的协作包：栈的状态文件写进 node_modules 就报出来，哪怕用例都通过', () =>
-    withCopy(async ({ copy, installed }) => {
-      const context = { copy, env: {}, results: '/results' };
-      assert.deepEqual(await runOnInstalled(node, { ...context, run: () => true }), []);
+  /** 在装好的那一份上跑一批都通过的用例，返回报出来的问题；`work` 是跑的时候对协作包的 `docker/` 做的事。 */
+  const problemsAfter = ({ copy, installed }, work) => {
+    const run = () => {
+      work(path.join(installed, 'docker/.supabase-ci-state.admin-e2e-1.env'));
+      return true;
+    };
+    return runOnInstalled(node, { copy, env: {}, results: '/results', run });
+  };
 
-      const run = () => {
-        writeFileSync(path.join(installed, 'docker/.supabase-ci-state.env'), '');
-        return true;
-      };
-      const problems = await runOnInstalled(node, { ...context, run });
+  it('没有往装好的协作包里写东西，不报', () =>
+    withCopy(async context => assert.deepEqual(await problemsAfter(context, () => undefined), [])));
+
+  it('栈的状态文件写进装好的协作包，删栈时又删掉了，报出是哪个目录，哪怕用例都通过', () =>
+    withCopy(async context => {
+      const problems = await problemsAfter(context, state => {
+        writeFileSync(state, '');
+        rmSync(state);
+      });
       assert.equal(problems.length, 1);
-      assert.match(problems[0], /Node.*docker\/\.supabase-ci-state\.env/);
+      assert.match(problems[0], /Node.*协作包.*：docker\/（.*删掉了）$/);
+    }));
+
+  it('栈的状态文件留在装好的协作包里，报出是哪个文件', () =>
+    withCopy(async context => {
+      const problems = await problemsAfter(context, state => writeFileSync(state, ''));
+      assert.equal(problems.length, 1);
+      assert.match(problems[0], /Node.*协作包.*：docker\/\.supabase-ci-state\.admin-e2e-1\.env$/);
     }));
 });
