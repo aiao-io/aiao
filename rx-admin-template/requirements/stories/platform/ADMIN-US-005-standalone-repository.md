@@ -83,6 +83,7 @@ capabilities: [rx:US-345, rx:US-605, rx:US-606]
 
 - `rx-admin-template/scripts/` — 越界检查、需求门禁、独立安装检查
 - `rx-admin-template/project.json` 与 `apps/*/project.json`
+- aiao 的 `scripts/ci/template-root-files.mjs` — 模板目录之外的文件，搬走时各去哪里
 - 新仓库的 `.github/workflows/`、`scripts/ci/` 与 `vendor/`
 
 ## References

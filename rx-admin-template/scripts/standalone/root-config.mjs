@@ -7,7 +7,7 @@ import { product } from './hoist.mjs';
 import { applyRules, editJson } from './rules.mjs';
 
 /**
- * 从仓库根带走的文件。
+ * 从仓库根带走的文件。仓库根上别的文件去哪里，写在 `scripts/ci/template-root-files.mjs`。
  *
  * @type {{ file: string, reason: string, edit?: (text: string) => string }[]}
  */
