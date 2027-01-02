@@ -5,11 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { composeProject } from '../../rx-admin-template/deploy/scripts/lib/paths.mjs';
+import { addedText } from '../../rx-admin-template/scripts/standalone/hoist.mjs';
 import { planE2eJobs } from './plan-e2e-jobs.mjs';
 
 /**
- * 管理台模板搬家的整体预演（拆分计划 T27）：一个任务打平台包，其余任务各自用它准备一份搬出去的副本，在里面跑部署验收、误授权演练与
- * React 一端的全部全栈用例。它只由推送 rehearse/** 或手动触发，接线断了平时没有任何一处会红。
+ * 管理台模板搬家的整体预演（拆分计划 T27）：一个任务打平台包，其余任务各自用它准备一份搬出去的副本，在里面跑部署验收、误授权演练、
+ * React 一端的全部全栈用例，与照 README 起一次开发环境。它只由推送 rehearse/** 或手动触发，接线断了平时没有任何一处会红。
  */
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = file => readFile(path.join(root, file), 'utf8');
@@ -56,7 +58,8 @@ test('手动触发可以只跑其中一类，推送与不选时全部都跑；�
     all: consumers,
     deploy: ['deploy'],
     guard: ['deploy'],
-    react: ['react']
+    react: ['react'],
+    dev: ['dev']
   });
   assert.doesNotMatch(jobBlock(rehearsal, 'platform'), /^ {4}if:/m);
   for (const name of consumers) assert.match(jobBlock(rehearsal, name), /^ {4}needs: platform$/m);
@@ -130,10 +133,8 @@ test('各任务说的是同一个副本目录，检查脚本的克隆就放在�
   assert.ok(path.posix.isAbsolute(copy), '准备副本的命令在产品目录里跑，相对路径会落到仓库里');
   // 调用工作流时的 with 里读不到 env，只能再写一遍
   assert.equal(jobBlock(rehearsal, 'deploy').match(/^ {6}directory: (.+)$/m)[1], copy);
-  assert.match(
-    jobBlock(rehearsal, 'react'),
-    /uses: \.\/\.github\/actions\/standalone-copy\n {8}with:\n {10}directory: \$\{\{ env\.COPY \}\}\n/
-  );
+  const prepared = /uses: \.\/\.github\/actions\/standalone-copy\n {8}with:\n {10}directory: \$\{\{ env\.COPY \}\}\n/;
+  for (const name of ['react', 'dev']) assert.match(jobBlock(rehearsal, name), prepared, name);
 });
 
 /** 把排分片的那一步真跑一遍，读它写进 `GITHUB_OUTPUT` 的矩阵。 */
@@ -199,6 +200,38 @@ test('每一片都留下用例报告，好与 PR 上同名的那份对数目；�
   assert.match(results, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
   assert.match(results, /^ {10}name: playwright-\$\{\{ matrix\.key \}\}$/m);
   assert.match(results, /^ {10}path: \$\{\{ env\.COPY \}\}\/apps\/fullstack-e2e\/test-results$/m);
+});
+
+const devStart = 'Start the development environment and use it';
+const devStop = 'Stop the local stack';
+
+test('开发环境：脚本在副本里照 README 起它、用它，停栈的命令也逐字出自 README', () => {
+  const dev = jobBlock(rehearsal, 'dev');
+  const start = stepNamed(dev, devStart);
+  assert.match(
+    start,
+    /^ {8}run: node rx-admin-template\/scripts\/standalone\/dev-smoke\.mjs --copy="\$COPY" --results="\$RUNNER_TEMP\/dev-smoke"$/m
+  );
+  const stop = stepNamed(dev, devStop);
+  assert.match(stop, /^ {8}working-directory: \$\{\{ env\.COPY \}\}$/m);
+  const [command, flag] = stop.match(/^ {8}run: (.+)$/m)[1].split(/ (?=-- )/);
+  const readme = addedText('README.md');
+  assert.ok(readme.includes(`停栈用 \`${command}\`，加 \`${flag}\` 连数据一起清空`), `${command} ${flag}`);
+  assert.ok(dev.indexOf(start) < dev.indexOf(stop));
+});
+
+test('开发环境没起来或用不了时，留下那几页的 trace 与各容器的日志', () => {
+  const dev = jobBlock(rehearsal, 'dev');
+  const results = stepNamed(dev, 'Upload results on failure');
+  assert.match(results, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
+  assert.match(results, /^ {10}path: \$\{\{ runner\.temp \}\}\/dev-smoke$/m);
+  const logs = stepNamed(dev, 'Stack logs on failure');
+  assert.match(logs, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
+  // 给了 -f 就要解析 compose 文件，里面必填的变量在这一步里没有
+  assert.ok(logs.includes(`docker compose -p ${composeProject} logs `));
+  // 卡住时由步骤的时限收掉，这两步才跑得到；到了任务的时限，它们不会跑
+  const limitOf = (text, indent) => Number(text.match(new RegExp(`^ {${indent}}timeout-minutes: (\\d+)$`, 'm'))[1]);
+  assert.ok(limitOf(stepNamed(dev, devStart), 8) < limitOf(dev, 4));
 });
 
 test('独立安装检查登记成「由预演跑」的目标，预演里真的有；不在这一步的条目都不再等别的任务', async () => {

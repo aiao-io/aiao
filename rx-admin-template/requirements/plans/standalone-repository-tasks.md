@@ -323,7 +323,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T27 完整预演一次**
 
 - 在临时的 git 仓库里走一遍 T31～T33，不推到新仓库；再用装好的克隆跑部署验收、误授权演练、一端的全栈用例与开发环境。后面这几项要 Docker，在本仓库的 Actions 上跑，不在开发机上跑。0.1.0 还没发布，平台包用 T23 打出的 tgz。目的是找出漏掉的文件与配置。
-- 要 Docker 的几项由 [standalone-rehearsal.yml](../../../.github/workflows/standalone-rehearsal.yml) 跑。推送 `rehearse/**` 分支就全部都跑，不用先合入 `main`，在复刻里也行；手动触发时用 `part` 只跑部署验收、误授权演练或 React 分片中的一类。平台包打一次，每个任务各自写出、克隆、装好一份副本。部署验收与误授权演练直接调用它们自己的工作流，React 的分片与命令和 PR 上的是同一份。开发环境的任务还没有接上。要托管环境的三个目标不在里面，原因写在 `scripts/standalone/pending.json`。
+- 要 Docker 的几项由 [standalone-rehearsal.yml](../../../.github/workflows/standalone-rehearsal.yml) 跑。推送 `rehearse/**` 分支就全部都跑，不用先合入 `main`，在复刻里也行；手动触发时用 `part` 只跑部署验收、误授权演练、React 分片或开发环境中的一类。平台包打一次，每个任务各自写出、克隆、装好一份副本。部署验收与误授权演练直接调用它们自己的工作流，React 的分片与命令和 PR 上的是同一份。开发环境由 [dev-smoke.mjs](../../scripts/standalone/dev-smoke.mjs) 照新仓库的 README 起一次：三端以管理员登录进工作台、打开本地库，访客在用户端看到公开商品，四个页面的控制台都没有错误，最后停栈。要托管环境的三个目标不在里面，原因写在 `scripts/standalone/pending.json`。
 - T26 的脚本照建仓的几步走。`check.mjs --out=<空目录>` 写出一个 git 仓库，导入、提升、断开平台源码、文档与链接各一个提交。这几个提交记在跑脚本的人的 git 身份名下，没有设置就停下：合进新仓库之后不许强推，作者改不掉。`--prepare=<空目录>` 再把锁文件按新仓库的依赖裁好、单独提交，克隆到旁边，用冻结的锁文件装好留下，别的演练在克隆里接着跑。独立安装检查走同一条路，所以碰模板的 PR 都会验证克隆之后装得上。
 - 协作包的 tgz 已经照 T32 的做法放在 `vendor/` 里提交，`vendor/README.md` 记着来源提交与 sha256。其余 `@aiao/*` 在预演里指到仓库旁边的 `platform/`，换成 npm 上的正式版是 T32 的事。
 - README 与 AGENTS 的成品写给新仓库的读者，放在 `scripts/standalone/added/`，由脚本写入。旁边登记着它们照着哪一版写的，源文件变了而成品没有更新，脚本停下，`standalone-test` 也变红。部署手册、用户端说明、需求约定与自定义页面计划现在还照着做，里面的产品目录名与 `pnpm -C` 由规则去掉，留下一处就报出。`requirements/` 里的历史记录写的是当时的路径，不改；代码扫描登记的说明与它的规则一起留给 T33。

@@ -1,29 +1,29 @@
 name: Standalone rehearsal
 
 # 管理台模板搬到自己仓库之前的整体预演（rx-admin-template/requirements/plans/standalone-repository-tasks.md 的 T27）里要 Docker 的部分：
-# 照建仓的几步写出仓库、克隆、装好，再在这份副本里跑部署验收、误授权演练与 React 一端的全部全栈用例。
+# 照建仓的几步写出仓库、克隆、装好，再在这份副本里跑部署验收、误授权演练、React 一端的全部全栈用例，并照 README 起一次开发环境。
 # PR 上必过的 standalone 任务（ci-template.yml）走同一条路准备副本，但只跑检查、集成用例与带 @edge 的几条；这里的要几小时机时，不进 PR。
 #
 # platform 打一次平台包，其余任务各用一台 runner，各自下载它、准备自己的副本。副本里没有构建缓存，应用都从头建，所以比 PR 上的同一片慢几分钟。
 #
 # 触发：
 # - 推送 rehearse/** 分支，全部都跑。合入 main 之前与在 fork 里都能用。
-# - gh workflow run standalone-rehearsal.yml --ref <分支> [-f part=deploy|guard|react]，只跑一类：deploy 是部署验收，guard 是误授权演练，
-#   react 是全栈用例的全部分片。只红了一处时修好它再跑那一类，不用全部重来。手动触发要求默认分支上已经有本文件。
+# - gh workflow run standalone-rehearsal.yml --ref <分支> [-f part=deploy|guard|react|dev]，只跑一类：deploy 是部署验收，guard 是误授权
+#   演练，react 是全栈用例的全部分片，dev 是开发环境。只红了一处时修好它再跑那一类，不用全部重来。手动触发要求默认分支上已经有本文件。
 # 同一分支上以同一个 part 再触发（推送算 all），会取消前一次没跑完的。
 #
-# 另加一类时：part 多一个取值，新任务照 react 写 needs 与 if，它的取值也写进这个 if。开发环境的那一类（dev）还没有写。
+# 另加一类时：part 多一个取值，新任务照 react 写 needs 与 if，它的取值也写进这个 if。
 on:
   push:
     branches: ['rehearse/**']
   workflow_dispatch:
     inputs:
       part:
-        description: 跑哪一类：deploy 是部署验收，guard 是误授权演练，react 是 React 一端的全栈用例
+        description: 跑哪一类：deploy 是部署验收，guard 是误授权演练，react 是 React 一端的全栈用例，dev 是开发环境
         required: false
         type: choice
         default: all
-        options: [all, deploy, guard, react]
+        options: [all, deploy, guard, react, dev]
 
 permissions:
   contents: read
@@ -154,3 +154,44 @@ jobs:
           path: ${{ env.COPY }}/apps/fullstack-e2e/test-results
           retention-days: 7
           if-no-files-found: ignore
+
+  # 别的任务用的都是构建产物。开发服务器在按包安装的平台包上能不能用，只有这里查。
+  dev:
+    name: dev environment
+    needs: platform
+    if: ${{ contains(fromJSON('["all", "dev"]'), inputs.part || 'all') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/playwright-chromium
+      - uses: ./.github/actions/standalone-copy
+        with:
+          directory: ${{ env.COPY }}
+
+      # 脚本自己在副本里起 README 写的启动命令：它中途退出当场就红，它的日志也在这一步里。
+      # 单独给时限：卡住时只收掉这一步，下面留日志的两步还跑得到。
+      - name: Start the development environment and use it
+        timeout-minutes: 45
+        run: node rx-admin-template/scripts/standalone/dev-smoke.mjs --copy="$COPY" --results="$RUNNER_TEMP/dev-smoke"
+      # 上一步停下的只是开发服务器，容器照 README 说的还在。上一步红了就不停栈，留着看日志
+      - name: Stop the local stack
+        working-directory: ${{ env.COPY }}
+        run: pnpm nx run rx-admin-template:local-down -- --volumes
+
+      - name: Upload results on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dev-smoke
+          path: ${{ runner.temp }}/dev-smoke
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stack logs on failure
+        if: ${{ failure() }}
+        run: docker ps -a; docker compose -p admin-template-local logs --tail=200
