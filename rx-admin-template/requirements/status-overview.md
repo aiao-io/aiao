@@ -8,17 +8,16 @@
 
 | 状态           | 数量 |
 | -------------- | ---: |
-| ✅ Done        |   91 |
-| 🚧 In Progress |    2 |
+| ✅ Done        |   92 |
+| 🚧 In Progress |    1 |
 | 👀 In Review   |    0 |
 | 📝 Backlog     |    0 |
 | 🚫 Blocked     |    0 |
 | **合计**       |   93 |
 
-## 进行中（2 条）
+## 进行中（1 条）
 
-- [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)（✅ 1 / ⚠️ 2 / ⬜ 7）：越界检查已交付，两道需求检查除核对链接外不再读 aiao 的文件，独立安装检查跑得通 lint、类型检查、构建与单测；差其中的集成与全栈用例、整体预演、建仓与切换，前置 ADMIN-US-293 在进行中
-- [ADMIN-US-293 商城的服务端归模板](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)（✅ 2 / ⚠️ 2 / ⬜ 2）：目录服务、迁移、夹具、集成用例与基准都在模板自己的 `packages/shop-server`，协作包不留副本；差部署与回滚、误授权演练，以及三端全栈
+- [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)（✅ 1 / ⚠️ 2 / ⬜ 7）：越界检查已交付，两道需求检查除核对链接外不再读 aiao 的文件，独立安装检查跑得通 lint、类型检查、构建与单测；差其中的集成与全栈用例、整体预演、建仓与切换 在进行中
 
 ## 待评审（0 条）
 
@@ -150,5 +149,5 @@
 
 ### ADMIN-EPIC-012 独立仓库
 
-- 🚧 [ADMIN-US-293 商城的服务端归模板](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)
+- ✅ [ADMIN-US-293 商城的服务端归模板](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)
 - 🚧 [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)

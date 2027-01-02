@@ -18,7 +18,7 @@ Admin 模板搬到自己的仓库 aiao-admin-template：克隆下来就能安装
 
 ## 目标
 
-- [ ] 商城的迁移、目录服务、测试与夹具归模板（[ADMIN-US-293](../stories/collaboration/ADMIN-US-293-shop-server-in-template.md)）
+- [x] 商城的迁移、目录服务、测试与夹具归模板（[ADMIN-US-293](../stories/collaboration/ADMIN-US-293-shop-server-in-template.md)）
 - [ ] 模板在自己的仓库里构建、测试与部署，每天对着平台的最新代码回归（[ADMIN-US-005](../stories/platform/ADMIN-US-005-standalone-repository.md)）
 
 ## 故事
