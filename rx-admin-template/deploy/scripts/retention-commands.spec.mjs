@@ -302,12 +302,19 @@ it('录下来的样本：磁盘停住时正常的代码只有停住的几条超�
 it('看磁盘的空提交逐次记下耗时与库里新写下的 WAL，停下之后不再发', async () => {
   let written = 0;
   let commits = 0;
+  const positionsAt = [];
+  const committed = [];
   const db = {
     query: async sql => {
-      if (!sql.includes('pg_logical_emit_message')) return { rows: [{ bytes: written }] };
+      if (!sql.includes('pg_logical_emit_message')) {
+        positionsAt.push(performance.now());
+        return { rows: [{ bytes: written }] };
+      }
+      const from = performance.now();
       commits += 1;
       written += commits === 2 ? 5000 : 100;
-      await new Promise(resolve => setTimeout(resolve, commits === 2 ? 40 : 1));
+      await new Promise(resolve => setTimeout(resolve, 5));
+      committed.push({ from, to: performance.now() });
       return { rows: [{}] };
     }
   };
@@ -322,7 +329,11 @@ it('看磁盘的空提交逐次记下耗时与库里新写下的 WAL，停下之
     disk.probes.slice(0, 3).map(probe => probe.wal),
     [100, 5000, 100]
   );
-  assert.ok(disk.probes[1].ms >= 35 && disk.probes[0].ms < disk.probes[1].ms);
+  // 每次的耗时只和它自己那次提交的起止比，不拿两次互相比：机器忙时等多久说不准
+  for (const [index, { at, ms }] of disk.probes.entries()) {
+    assert.ok(at <= committed[index].from && at + ms >= committed[index].to, `第 ${index + 1} 次没有量到整次提交`);
+    assert.ok(at + ms <= positionsAt[index + 1], `第 ${index + 1} 次把查位置也算进去了`);
+  }
 });
 
 it('命令还在途时空提交失败：错误交给调用方，进程不当场结束，清理照样做得到', async () => {
