@@ -53,7 +53,7 @@ describe('地址与协作界面之间的桥（ADMIN-US-237）', () => {
     expect(go).toHaveBeenCalledTimes(6);
   });
 
-  it('应用部署在子路径下、地址里有要编码的字符：照样认得出是同一个地址', () => {
+  it('应用部署在子路径下、地址里有还没编码的字符：照样认得出是同一个地址', () => {
     setBasePath('/admin/');
     const go = vi.fn();
     const bridge = new SpaceRouteBridge('/pulls', go);

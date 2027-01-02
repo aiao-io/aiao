@@ -17,7 +17,7 @@ function partsOf(address: string): { readonly pathname: string; readonly search:
   return { pathname: beforeHash.slice(0, index), search: query ? `?${query}` : '' };
 }
 
-/** 浏览器现在是不是就在这个站内地址上：路径、查询与片段都相同，编码写法不同的算同一个。 */
+/** 浏览器现在是不是就在这个站内地址上：路径、查询与片段都相同，没编码的字符按浏览器写进地址栏的样子比。 */
 const isCurrentAddress = (path: string): boolean => new URL(siteHref(path), location.href).href === location.href;
 
 /** 一个工作台布局的路由桥。 */
