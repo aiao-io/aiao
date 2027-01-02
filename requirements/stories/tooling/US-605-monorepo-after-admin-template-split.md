@@ -5,7 +5,7 @@ status: In Progress
 priority: High
 epic: epic-019-collaboration-package-delivery
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-02
 tags: [tooling, ci, regression, admin-framework]
 ---
 
@@ -44,7 +44,7 @@ tags: [tooling, ci, regression, admin-framework]
 | 2   | 三端的 `rx-admin`    | 跑真实浏览器用例；再撤掉 [#14](https://github.com/aiao-io/aiao/pull/14) 的修复跑一次         | 三端用例标题相同并通过；撤掉修复后变红                                            | ✅   |
 | 3   | 干净检出，有 Docker  | 跑协作包的全栈用例                                                                           | 约 8 条全部执行，覆盖两人冲突合并、两个标签页、旧应用遇到新数据模式、降权、非成员 | ✅   |
 | 4   | 弄坏协作包的一个入口 | 开 PR                                                                                        | 打包或仓库外试装的任务变红                                                        | ✅   |
-| 5   | `main` 的任一提交    | 执行打包整个平台的命令                                                                       | 得到全部发布包与协作包的 tgz，附提交号与校验和，产物里没有 `workspace:`           | ⚠️   |
+| 5   | `main` 的任一提交    | 执行打包整个平台的命令                                                                       | 得到全部发布包与协作包的 tgz，附提交号与校验和，产物里没有 `workspace:`           | ✅   |
 | 6   | 模板已搬走           | 从协作包 README 查代码里的 `ADMIN-US-*`、`D-*`、`C*`                                         | 每种编号都写明指什么，能打开任意一条；现行规则只有协作包里的一份                  | ⚠️   |
 | 7   | 模板已搬走           | 搜 `rx-admin-template`；跑 `audit:requirements`、`audit:i18n`、`test-scripts` 与 `main` 全量 | 只剩固定到标签的链接、新仓库地址、历史说明与读旧标签的路径；全绿                  | ⬜   |
 | 8   | 模板已搬走           | 对照约定、治理办法与排期约束里提到的检查                                                     | 每一项都能执行；协作包与模板要一起改时，有写明的跨仓库流程                        | ⬜   |
@@ -57,10 +57,10 @@ tags: [tooling, ci, regression, admin-framework]
 - AC#2：`pnpm nx run-many -t test-browser -p rx-admin-angular,rx-admin-react,rx-admin-vue --parallel=1`，CI 的 test (browser) job 跑它。标题只有一份，三端登记的都等于它、也没有跳过，由 `scripts/audit/admin-shell-cases.spec.mjs` 核对。#14 出错的是「拖动顶栏部件停在抽屉顶边：抽屉自动滚动，放手照样排到最前」；撤掉那次修复，三端都只有这一条变红，记录在 [#89](https://github.com/aiao-io/aiao/pull/89)。
 - AC#3：`pnpm nx run rx-collaboration-e2e:e2e`，CI 的 e2e (rx-collaboration) job 跑它，没有跳过的用例。冲突合并与两个标签页在 `apps/rx-collaboration-e2e/e2e/concurrent.spec.ts`，旧应用遇到新数据模式在 `schema-rollout.spec.ts`，降权与非成员在 `access.spec.ts`，完整流程、断网与退出账号在 `workbench.spec.ts`。
 - AC#4：`pnpm nx run rx-collaboration:pack-consumer`，CI 的 extras job 跑它，它红了 `gate` 就红。它真的打一个包，装进仓库外的空项目，逐个入口载入。改了协作包的入口就会选中它，见 `scripts/ci/affected-inputs.spec.mjs`「协作包的打包试装只在包的内容、它要的平台包或试装脚本变了时跑」。
+- AC#5：命令是 `pnpm pack:platform --out=<目录>`，CI 的 standalone job 在检查模板之前跑整条命令，它红了 `gate` 就红；模板装的就是它打出的 tgz。提交号、校验和与「产物里没有 `workspace:`」的规则在 `scripts/pack-platform.spec.mjs`，发布包的范围在 `scripts/audit/lib/release-tarballs.spec.mjs`。
 
 还没通过的：
 
-- AC#5：命令是 `pnpm pack:platform --out=<目录>`，提交号、校验和与「产物里没有 `workspace:`」的规则在 `scripts/pack-platform.spec.mjs`，发布包的范围在 `scripts/audit/lib/release-tarballs.spec.mjs`，CI 都跑。差的是整条命令：CI 没有执行过它。T26 的独立安装检查在 CI 上用它打出的 tgz，那时补上。
 - AC#6：README「[编号说明](../../../packages/rx-collaboration/README.md#编号说明)」与[协作包自己的契约](../../../packages/rx-collaboration/docs/contract.md)已经写好，指向模板的链接固定在一次提交，CI 的 setup job 用 `packages/rx-collaboration/scripts/check-doc-links.mjs` 逐条核对。原契约还在本仓库，C14 里商城的条文仍以它为准，所以「现行规则只有一份」要等模板搬走；T38 收口时把链接换成标签再验。
 - AC#7：还没有开始，由 T36～T38 补。
 - AC#8：还没有开始，由 T37 补。

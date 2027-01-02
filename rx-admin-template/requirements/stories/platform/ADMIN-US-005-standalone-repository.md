@@ -40,7 +40,7 @@ capabilities: [rx:US-345, rx:US-605, rx:US-606]
 | #   | 前置条件                                                   | 操作                                                              | 预期结果                                                                           | 状态 |
 | --- | ---------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---- |
 | 1   | 模板还在 aiao 里                                           | 新加一条指向协作包源码的引用                                      | 产品检查变红，指出文件                                                             | ✅   |
-| 2   | 模板的副本，旁边没有 aiao                                  | 用打包产物安装，跑 lint、类型检查、单测、集成用例、构建与全栈冒烟 | 全绿，没有路径指回 aiao                                                            | ⚠️   |
+| 2   | 模板的副本，旁边没有 aiao                                  | 用打包产物安装，跑 lint、类型检查、单测、集成用例、构建与全栈冒烟 | 全绿，没有路径指回 aiao                                                            | ✅   |
 | 3   | 一台没有 aiao 的机器                                       | 克隆新仓库，按 README 安装并启动                                  | 三端、用户端与协作服务都能用，测试账号能登录                                       | ⬜   |
 | 4   | 新仓库的 `main`                                            | 看 CI                                                             | 32 个 e2e 任务全绿，三端比对一致；集成与浏览器用例数和冻结时相同，单测的增减有说明 | ⬜   |
 | 5   | 一个检查没过的 PR                                          | 合并                                                              | 合不进去                                                                           | ⬜   |
@@ -59,7 +59,7 @@ capabilities: [rx:US-345, rx:US-605, rx:US-606]
 还没通过的（任务编号见[拆分计划](../../plans/standalone-repository-tasks.md)）：
 
 - AC#9：除了核对链接，两道检查都不再读 aiao 的文件。平台故事只认提交进来的清单（`scripts/check-requirements.spec.mjs`「平台故事只认清单里有的编号」那一条），平台包的用例只认随协作包交付的清单，少了被引用的一条就变红（`scripts/check-ac-continuity.spec.mjs`「平台包的用例、文件与 Nx 目标只认随协作包交付的清单」那一条）。差的是需求检查：文档里还有指向 aiao 的相对链接，旁边没有 aiao 时会逐条报错；T33 改完之后在新仓库里验。
-- AC#2：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../scripts/standalone/check.mjs)）把模板已提交的文件复制到仓库外，改写路径，用平台打出来的 tgz 安装，再跑 lint、类型检查、构建与单测，都通过之后在同一份副本上跑订单包与商城服务的集成用例（真 PostgreSQL），以及带 `@edge` 标签的那组全栈用例（名单与理由见 [edge.ts](../../../apps/fullstack-e2e/e2e/support/edge.ts)，只跑 React 一端，Node 与 Edge 两种命令入口各一遍）。CI 的 standalone job 跑它，`gate` 把它算进必过项；合入 main 的内容已经在 PR 上测过时不重跑。**等 CI 跑绿**：后两样还没有在 CI 上跑过，跑绿之前这一条不算通过。
+- AC#2：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../scripts/standalone/check.mjs)）把模板已提交的文件复制到仓库外，改写路径，用平台打出来的 tgz 安装，再跑 lint、类型检查、构建与单测，都通过之后在同一份副本上跑订单包与商城服务的集成用例（真 PostgreSQL），以及带 `@edge` 标签的那组全栈用例（名单与理由见 [edge.ts](../../../apps/fullstack-e2e/e2e/support/edge.ts)，只跑 React 一端，Node 与 Edge 两种命令入口各一遍）。CI 的 standalone job 跑它，`gate` 把它算进必过项；合入 main 的内容已经在 PR 上测过时不重跑。
   - 本机复验要 Docker 与 Playwright 的 Chromium，缺了直接报错；`node rx-admin-template/scripts/standalone/check.mjs --without-docker` 只跑不要 Docker 的，报告里逐个列出没跑的，不算通过。
   - 装好之后核对每个平台包都来自 tgz、只有一份，类型检查读到的文件都在副本里；`scripts/standalone/installed.spec.mjs`「同号的平台包从 npm 装到、或者装的是另一份 tgz，都报出来」「同一个平台包装出两份、有链接指到副本外面，都报出来」核对这些断言会变红。模板不再引用协作包没有交付的文件（[allowlist.json](../../../scripts/boundary/allowlist.json) 已清空）。
   - 改写之后，配置与脚本里按自己位置找的路径都要落在副本里，起栈之前要的应用产物都要由前置构建写出来：`scripts/standalone/runtime.spec.mjs` 用真的模板核对，缺一项就报出。
