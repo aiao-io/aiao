@@ -230,6 +230,17 @@ describe('测试助手与夹具只能从 ./testing* 入口走到', () => {
     ).toEqual([]);
   });
 
+  it('只在实现里引入的助手，它的类型声明引用的助手也算用到：两个文件一起编译、一起随包', () => {
+    expect(
+      problems({
+        'dist/server.testing.js': "import './server/a.testing.js';",
+        'dist/server/a.testing.js': '',
+        'dist/server/a.testing.d.ts': "import type { Summary } from './summary.testing.js';",
+        'dist/server/summary.testing.js': '',
+        'dist/server/summary.testing.d.ts': ''
+      })
+    ).toEqual([]);
+  });
   const helper = { 'dist/testing.js': "import './a.testing.js';", 'dist/a.testing.js': '' };
   it('起栈命令是测试用的：它与它的入口走得到脚本和夹具，不算正式命令用到了测试文件', () => {
     expect(

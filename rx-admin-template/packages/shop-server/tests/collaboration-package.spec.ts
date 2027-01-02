@@ -28,7 +28,7 @@ function shopNames() {
   return { tables, entities, codes };
 }
 
-/** 装着的协作包里有文字的文件，相对包根：说明、安装用的 SQL、脚本与编译产物，在本仓库里另有源码。依赖与函数的打包产物不算。 */
+/** 装着的协作包里有文字的文件，相对包根：说明、安装用的 SQL、脚本与编译产物，在本仓库里另有源码。依赖、函数的打包产物与本机打包留下的目录不算。 */
 const packageFiles = () => [
   'README.md',
   ...['supabase', 'scripts', 'dist', 'src', 'docker'].flatMap(directory =>
@@ -36,7 +36,7 @@ const packageFiles = () => [
       readdirSync(path.join(collaboration, directory), { recursive: true, withFileTypes: true })
         .filter(entry => entry.isFile() && !entry.name.endsWith('.br'))
         .map(entry => path.relative(collaboration, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
-        .filter(file => !file.startsWith('supabase/functions/'))
+        .filter(file => !/^(?:supabase\/functions|dist\/package|dist\/tarball)\//.test(file))
     : []
   )
 ];

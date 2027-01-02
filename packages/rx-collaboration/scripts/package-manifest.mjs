@@ -130,7 +130,8 @@ export const changedPlatformAdvice = (version, packages) =>
 /** 入口或命令指向的文件，相对包根。 */
 const filesOf = target =>
   [...new Set(typeof target === 'string' ? [target] : Object.values(target))].map(file => file.replace(/^\.\//, ''));
-const moduleOf = file => file.replace(/\.(js|d\.ts)$/, '');
+/** 与编译产物一起编译出来的类型声明，或者反过来；别的文件就是它自己。 */
+const twinOf = file => (file.endsWith('.d.ts') ? file.replace(/\.d\.ts$/, '.js') : file.replace(/\.js$/, '.d.ts'));
 const platformSql = [
   '01-rx-system-tables.sql',
   '02-rx-sync-functions.sql',
@@ -195,8 +196,9 @@ const testOnly = /(\.testing\.|-fixture\.|^tests\/|^dist\/testing\.|^scripts\/[^
 function testFileProblems(manifest, files, references) {
   const named = [...Object.entries(manifest.exports), ...Object.entries(manifest.bin)];
   const testing = named.filter(([entry]) => isTesting(entry)).flatMap(([, target]) => filesOf(target));
-  // 编译产物与它的类型声明算一个：只在实现里引入的，没有声明引用它
-  const used = new Set([...reachableFiles(testing, references).keys()].map(moduleOf));
+  // 编译产物与它的类型声明一起随包，走到一个就带着另一个：只在实现里引入的没有声明引用它，它的声明引用的却也得在包里
+  const paired = new Map([...references].map(([file, targets]) => [file, [...targets, twinOf(file)]]));
+  const used = reachableFiles(testing, paired);
   const production = named.filter(([entry]) => !isTesting(entry));
   const reached = production.flatMap(([entry, target]) => {
     const found = reachableFiles(filesOf(target), references);
@@ -204,7 +206,7 @@ function testFileProblems(manifest, files, references) {
     const crossed = [...found].filter(([file, from]) => testOnly.test(file) && !testOnly.test(from ?? ''));
     return crossed.map(([file]) => `${entry} reaches a test file: ${pathTo(file, found)}`);
   });
-  const unused = files.filter(file => testOnly.test(file) && !used.has(moduleOf(file)));
+  const unused = files.filter(file => testOnly.test(file) && !used.has(file));
   return [...reached, ...unused.map(file => `unexpected ${file}`)];
 }
 
