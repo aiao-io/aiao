@@ -6,7 +6,7 @@
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为部署的发布清单按文件名和 sha256 登记每份迁移，改了内容就会被当成另一份。
 - **安装用的 SQL 与要部署的函数在包里。** `supabase/` 放着全部迁移、两份安装基线（独占一个库的、宿主模式的）和边缘函数的部署目录，打包时一起放进 tgz，函数在打包时从源码现打。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`，也在 tgz 里。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
-- **这里没有商城。** 商品目录、订单与购物车的迁移，连同它们的安装基线、回滚说明、全栈夹具与用例，都在管理台模板的 `packages/shop-server/`，是一个[应用目录](#带上应用自己的迁移)：安装与核对时显式给出它才有商城，不给就只装协作包。包里任何一个文件写到商城的表、实体或函数，`test` 就失败；只有从旧版升级的说明例外。
+- **这里没有商城。** 商品目录、订单与购物车的迁移，连同它们的安装基线、回滚说明与全栈夹具，都在管理台模板的 `packages/shop-server/shop/`，是一个[应用目录](#带上应用自己的迁移)：安装与核对时显式给出它才有商城，不给就只装协作包。用它们的用例在 `packages/shop-server/`。包里任何一个文件写到商城的表、实体或对外的函数，本包的 `test` 就失败；它的内部函数与以后新加的表，由商城服务的 `test` 从自己的迁移里读出来，到整个包里找。只有从旧版升级的说明例外。
 - **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
 下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
@@ -204,15 +204,16 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 
 **从带订单的旧包升级。** 订单原来在这个包里，现在是模板自己的业务。以前装的 tgz 如果用到下面这些，换包时要一起改；没用到就不用动：
 
-| 去掉的                                                                         | 改用                                                                                                                                                                 |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.` 的订单导出（`OrderBook`、`mountOrderPage()`、`orderDatabaseOptions()` 等） | 从 [`rx-admin-template/packages/orders/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/packages/orders/) 复制源码，或自己写页面，控件取自 `/page` |
-| `./auth` 的 `ORDER_PAGE`                                                       | 自己写一份 `WorkbenchPageEntry`                                                                                                                                      |
-| `mountAccount({ deviceData: { orderDatabase } })`                              | `registerAppLocalData()`                                                                                                                                             |
-| 功能权限表的 `orders-*` 四行                                                   | 自己的功能表，用 `appFeatureState()` 判定                                                                                                                            |
-| 订单的 141 条词条                                                              | `registerMessages()`，译文放进自己的翻译运行时                                                                                                                       |
-| 商品的 7 条词条（4 个标签与合并被拒的 3 句说明）                               | 同上，写法见 [`rx-admin-template/packages/orders/src/messages.ts`](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/packages/orders/src/messages.ts)  |
-| 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面                                |
+| 去掉的                                                                                               | 改用                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` 的订单导出（`OrderBook`、`mountOrderPage()`、`orderDatabaseOptions()` 等）                       | 从 [`rx-admin-template/packages/orders/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/packages/orders/) 复制源码，或自己写页面，控件取自 `/page` |
+| `./auth` 的 `ORDER_PAGE`                                                                             | 自己写一份 `WorkbenchPageEntry`                                                                                                                                      |
+| `mountAccount({ deviceData: { orderDatabase } })`                                                    | `registerAppLocalData()`                                                                                                                                             |
+| 功能权限表的 `orders-*` 四行                                                                         | 自己的功能表，用 `appFeatureState()` 判定                                                                                                                            |
+| 订单的 141 条词条                                                                                    | `registerMessages()`，译文放进自己的翻译运行时                                                                                                                       |
+| 商品的 7 条词条（4 个标签与合并被拒的 3 句说明）                                                     | 同上，写法见 [`rx-admin-template/packages/orders/src/messages.ts`](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/packages/orders/src/messages.ts)  |
+| 离线脚本默认应答 `/orders`                                                                           | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面                                |
+| `./testing/e2e` 的 `customerOrders()`、`orderLimits()`，与类型 `CustomerOrderFixture`、`OrderLimits` | 从模板的 `apps/fullstack-e2e/e2e/shell/orders-support.ts` 复制。自己的夹具也要改整个栈共用的状态时，先调用这个入口新给的 `requireSingleWorker()`                     |
 
 **从 0.0.33 或更早的包升级。** 那时独占一个库的安装总是把模板的商城一起装上，现在的包里没有它：
 
