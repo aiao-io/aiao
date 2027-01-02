@@ -1,6 +1,7 @@
 /** 在临时目录里跑命令：不带会把它引回本仓库的环境变量，副本自己是一个 git 仓库。 */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { mkdir, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -26,6 +27,20 @@ export function assertStandalone(directory) {
 }
 
 /**
+ * 建好一个放仓库的空目录。
+ *
+ * @param {string} directory
+ * @returns {Promise<string>} 真实路径：git 认出的是它，不是软链
+ * @throws 里面已经有文件，或者在别的仓库里
+ */
+export async function emptyDirectory(directory) {
+  assertStandalone(directory);
+  await mkdir(directory, { recursive: true });
+  if ((await readdir(directory)).length) throw new Error(`${directory} 不是空目录`);
+  return realpath(directory);
+}
+
+/**
  * @param {string} repository 本仓库的根
  * @param {string} copy 副本的根
  * @param {NodeJS.ProcessEnv} environment
@@ -48,43 +63,67 @@ export function cleanEnvironment(repository, copy, environment) {
   };
 }
 
-const gitIn =
-  (copy, env) =>
-  (...args) =>
-    execFileSync('git', args, { cwd: copy, env, encoding: 'utf8' }).trim();
-
 /**
- * 在副本里建 git 仓库并提交全部文件：有几个脚本要调用 git，Nx 也靠它找文件。
+ * 在一个目录里跑 git。
  *
- * @param {string} copy
+ * @param {string} directory
  * @param {NodeJS.ProcessEnv} env {@link cleanEnvironment} 的结果
- * @throws git 认出的仓库不是副本自己
+ * @returns {(...args: string[]) => string} 去掉首尾空白的输出
  */
-export function createRepository(copy, env) {
-  const git = gitIn(copy, env);
-  git('init', '--quiet', '--initial-branch=main');
+export const gitIn =
+  (directory, env) =>
+  (...args) =>
+    execFileSync('git', args, { cwd: directory, env, encoding: 'utf8' }).trim();
+
+/** 写在仓库自己的设置里：提交不靠这台机器上的身份与签名，不跑它的钩子，也不受它的忽略规则影响。克隆不会带上，要再写一遍。 */
+const settings = [
+  ['user.name', 'standalone-check'],
+  ['user.email', 'standalone-check@localhost'],
+  ['commit.gpgsign', 'false'],
+  ['core.hooksPath', '/dev/null'],
+  ['core.excludesFile', '/dev/null']
+];
+
+/** @throws git 认出的仓库不是这个目录自己 */
+function configure(directory, env) {
+  const git = gitIn(directory, env);
   const top = git('rev-parse', '--show-toplevel');
-  if (top !== copy) throw new Error(`git 认出的仓库是 ${top}，不是副本 ${copy}`);
-  for (const [key, value] of [
-    ['user.name', 'standalone-check'],
-    ['user.email', 'standalone-check@localhost'],
-    ['commit.gpgsign', 'false'],
-    ['core.hooksPath', '/dev/null']
-  ])
-    git('config', key, value);
-  git('add', '--all', '--force');
-  git('commit', '--quiet', '--message', '改写后的模板');
+  if (top !== directory) throw new Error(`git 认出的仓库是 ${top}，不是 ${directory}`);
+  for (const setting of settings) git('config', ...setting);
 }
 
 /**
- * 提交副本里后来的改动，忽略规则盖住的不算。
+ * 在目录里建一个还没有提交的 git 仓库：有几个脚本要调用 git，Nx 也靠它找文件。
  *
- * @param {string} copy
+ * @param {string} directory 真实路径
+ * @param {NodeJS.ProcessEnv} env {@link cleanEnvironment} 的结果
+ */
+export function createRepository(directory, env) {
+  gitIn(directory, env)('init', '--quiet', '--initial-branch=main');
+  configure(directory, env);
+}
+
+/**
+ * 克隆到另一个目录，像拿到新仓库的人那样：只有提交里的文件。
+ *
+ * @param {string} repository
+ * @param {string} copy 真实路径，还没建
+ * @param {NodeJS.ProcessEnv} env {@link cleanEnvironment} 的结果
+ */
+export function cloneRepository(repository, copy, env) {
+  gitIn(path.dirname(copy), env)('clone', '--quiet', repository, copy);
+  configure(copy, env);
+}
+
+/**
+ * 提交仓库里现在的全部内容，忽略规则盖住的不算。
+ *
+ * @param {string} directory
  * @param {NodeJS.ProcessEnv} env {@link cleanEnvironment} 的结果
  * @param {string} message
  */
-export function commitAll(copy, env, message) {
-  const git = gitIn(copy, env);
+export function commitAll(directory, env, message) {
+  const git = gitIn(directory, env);
   git('add', '--all');
   git('commit', '--quiet', '--message', message);
 }

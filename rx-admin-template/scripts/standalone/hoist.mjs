@@ -3,10 +3,14 @@
  *
  * 指向平台源码的引用这一步不碰，由 `detach.mjs`（T32）去掉。文档里的链接由 `links.mjs`（T33）改；部署证据是当时的记录，不改。
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { applyRules, editJson, replaceEach } from './rules.mjs';
 
 /** 产品目录名，相对现在的仓库根。 */
 export const product = 'rx-admin-template';
+/** 提上去之后才成立的文件，内容在 `added/` 的同一位置，多一个 `.txt` 后缀：它在这里加载不了，不能让按后缀找脚本的检查找到。 */
+const added = ['deploy/scripts/git-state.spec.mjs'];
 /** 只在本仓库有用、不带走的检查与脚本。 */
 export const leftBehind = /^scripts\/(?:standalone|boundary)\/|^scripts\/check-boundary\b/;
 /** 文字记录：需求、文档、部署证据，与商城旧版安装文件的来源（它写着文件在旧提交里的路径）。 */
@@ -85,15 +89,9 @@ const rules = [
   },
   { reason: '仓库根的工作流与说明不触发应用的检查', files: ['project.json'], edit: editJson(hoistProductProject) },
   {
-    reason: '产品根就是仓库根，协作包装在 node_modules 里',
+    reason: '产品根就是仓库根',
     files: ['deploy/scripts/lib/paths.mjs'],
-    edit: replaceEach([
-      [`path.join(workspaceRoot, '${product}')`, 'workspaceRoot'],
-      [
-        "path.join(workspaceRoot, 'packages', 'rx-collaboration')",
-        "path.join(workspaceRoot, 'node_modules', '@aiao', 'rx-collaboration')"
-      ]
-    ])
+    edit: replaceEach([[`path.join(workspaceRoot, '${product}')`, 'workspaceRoot']])
   },
   {
     reason: '按目录名查 git 状态，提上去之后什么都查不到也不报错',
@@ -107,4 +105,9 @@ const rules = [
  * @param {import('./rules.mjs').Files} files 产品目录里的文件，路径相对产品根；从仓库根带走的一起给
  * @returns {import('./rules.mjs').Files}
  */
-export const hoist = files => applyRules(files, rules);
+export function hoist(files) {
+  const hoisted = applyRules(files, rules);
+  for (const file of added)
+    hoisted.set(file, readFileSync(path.join(import.meta.dirname, 'added', `${file}.txt`), 'utf8'));
+  return hoisted;
+}

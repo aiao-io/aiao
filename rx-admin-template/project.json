@@ -254,7 +254,7 @@
         "command": "node scripts/standalone/check.mjs"
       },
       "metadata": {
-        "description": "ADMIN-US-005: rehearses moving the template to its own repository. Copies the committed files to a temporary directory outside this repository, rewrites the paths, installs every @aiao package from the tarballs of pnpm pack:platform, then runs lint, typecheck, build and unit tests there, followed by the PostgreSQL integration cases and the @edge full-stack cases on React with the Node and the Edge command entry. Needs Docker and the Playwright Chromium, and fails up front without them; --without-docker leaves those cases out and lists them as not run. Targets it never runs are listed with a reason in scripts/standalone/pending.json and printed at the end"
+        "description": "ADMIN-US-005: rehearses moving the template to its own repository. Writes the committed files to a git repository outside this one, with one commit per rewriting step, trims the lockfile, clones the result and installs the clone from the frozen lockfile, with every @aiao package taken from the tarballs of pnpm pack:platform, then runs lint, typecheck, build and unit tests there, followed by the PostgreSQL integration cases and the @edge full-stack cases on React with the Node and the Edge command entry. Needs Docker and the Playwright Chromium, and fails up front without them; --without-docker leaves those cases out and lists them as not run, --prepare=<dir> stops after installing and keeps the clone. Targets it never runs are listed with a reason in scripts/standalone/pending.json and printed at the end"
       }
     },
     "standalone-test": {

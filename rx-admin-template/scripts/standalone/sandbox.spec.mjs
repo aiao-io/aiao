@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { assertStandalone, cleanEnvironment, commitAll, createRepository, run } from './sandbox.mjs';
+import {
+  assertStandalone,
+  cleanEnvironment,
+  cloneRepository,
+  commitAll,
+  createRepository,
+  emptyDirectory,
+  run
+} from './sandbox.mjs';
 
 const temporary = async use => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'standalone-sandbox-')));
@@ -65,24 +73,47 @@ describe('副本与本仓库隔开', () => {
       }
     }));
 
-  it('副本是自己的 git 仓库，忽略规则盖住的入库文件也提交进去', () =>
+  it('放仓库的目录要是空的，返回真实路径：临时目录常是软链，git 认出的是真实的那个', () =>
     temporary(async directory => {
-      const copy = path.join(directory, 'copy');
-      await mkdir(copy);
-      await writeFile(path.join(copy, '.gitignore'), '.env*\n');
-      await writeFile(path.join(copy, '.env.example'), '');
-      const environment = cleanEnvironment('/repo', copy, process.env);
-      createRepository(copy, environment);
-      const git = (...args) => execFileSync('git', args, { cwd: copy, encoding: 'utf8', env: environment }).trim();
-      assert.equal(git('rev-parse', '--show-toplevel'), copy);
-      assert.equal(git('ls-files'), '.env.example\n.gitignore');
-      assert.equal(git('status', '--porcelain'), '');
+      await mkdir(path.join(directory, 'real'));
+      await symlink(path.join(directory, 'real'), path.join(directory, 'link'));
+      const made = await emptyDirectory(path.join(directory, 'link/a/b'));
+      assert.equal(made, path.join(directory, 'real/a/b'));
+      await writeFile(path.join(made, 'x'), '');
+      await assert.rejects(emptyDirectory(made), /不是空目录/);
+      await mkdir(path.join(directory, 'real/.git'));
+      await assert.rejects(emptyDirectory(path.join(directory, 'real/c')), /\.git/);
+    }));
 
-      await writeFile(path.join(copy, '.env.local'), '');
-      await writeFile(path.join(copy, 'a.spec.ts'), '');
-      await rm(path.join(copy, '.env.example'));
+  it('建的仓库与它的克隆都是自己的 git 仓库，提交不靠这台机器上的身份、钩子与忽略规则', () =>
+    temporary(async directory => {
+      const repository = path.join(directory, 'repository');
+      const copy = path.join(directory, 'copy');
+      const home = path.join(directory, 'home');
+      await mkdir(repository);
+      await mkdir(home);
+      await writeFile(path.join(home, 'ignore'), '*.spec.ts\n');
+      await writeFile(
+        path.join(home, '.gitconfig'),
+        `[core]\n  excludesFile = ${home}/ignore\n[commit]\n  gpgsign = true\n`
+      );
+      const environment = cleanEnvironment('/repo', copy, { PATH: process.env.PATH, HOME: home });
+      const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: environment }).trim();
+
+      createRepository(repository, environment);
+      await writeFile(path.join(repository, '.gitignore'), '.env*\n');
+      await writeFile(path.join(repository, 'a.spec.ts'), '');
+      await writeFile(path.join(repository, '.env.local'), '');
+      commitAll(repository, environment, '导入');
+      assert.equal(git(repository, 'rev-parse', '--show-toplevel'), repository);
+      assert.equal(git(repository, 'ls-files'), '.gitignore\na.spec.ts', '只有仓库自己的忽略规则算数');
+
+      cloneRepository(repository, copy, environment);
+      assert.equal(git(copy, 'rev-parse', '--show-toplevel'), copy);
+      await writeFile(path.join(copy, 'b.spec.ts'), '');
       commitAll(copy, environment, '跳过用例');
-      assert.equal(git('ls-files'), '.gitignore\na.spec.ts', '后面装出来的、忽略规则盖住的文件不提交');
+      assert.equal(git(copy, 'log', '--format=%s'), '跳过用例\n导入');
+      assert.equal(git(copy, 'status', '--porcelain'), '');
     }));
 
   it('命令失败时返回 false，不中断后面的检查', () => {

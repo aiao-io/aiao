@@ -112,6 +112,10 @@ describe('产品根提到仓库根（T31）', () => {
     }
   });
 
+  it('补上只在新仓库成立的 gitState() 用例：这一步改了它，漏改时查不到东西也不报错', () => {
+    assert.match(text(hoist(product()), 'deploy/scripts/git-state.spec.mjs'), /gitState/);
+  });
+
   it('gitState() 是最后一处用到的导入时一起去掉，lint 不会因为没用到的名字变红', () => {
     const stack = text(hoist(product()), 'deploy/scripts/lib/stack.mjs');
     assert.doesNotMatch(stack, /workspaceRoot|collaborationRoot/);

@@ -26,7 +26,7 @@ export const carriedFiles = [
     edit: text => text.replace(/^ *\/\/ 三端对拍 spec [\s\S]*?(?=^ *\],$)/m, '')
   },
   { file: 'patches/typescript@6.0.3.patch', reason: 'pnpm 对 TypeScript 的补丁' },
-  { file: 'pnpm-lock.yaml', reason: '第三方依赖装出和本仓库一样的版本，安装时再按模板的依赖裁掉多余的' },
+  { file: 'pnpm-lock.yaml', reason: '第三方依赖装出和本仓库一样的版本，写出仓库之后再按模板的依赖裁掉多余的' },
   { file: 'tools/eslint/react-flat-config.mjs', reason: 'React 应用的 ESLint 规则' },
   { file: 'vitest.config.mts', reason: '@nx/vitest 按它找各项目的单测' }
 ];
@@ -163,8 +163,7 @@ const tsconfigBase = editJson(({ compilerOptions, ...rest }) => ({
 
 function tsconfig(text) {
   const { references, ...rest } = JSON.parse(text);
-  const own = references.map(({ path }) => path).filter(path => path.startsWith(`./${product}/`));
-  return json({ ...rest, references: own.map(path => ({ path: path.replace(`${product}/`, '') })) });
+  return json({ ...rest, references: references.filter(({ path }) => path.startsWith(`./${product}/`)) });
 }
 
 /** YAML 顶层的一段：键 → 连同注释的原文。 */
@@ -173,56 +172,60 @@ const yamlSections = text =>
 /** 不带走：本仓库的成员目录、小程序的 peer 例外与 git 依赖的取法。 */
 const droppedSections = ['packages', 'peerDependencyRules', 'gitShallowHosts'];
 
-/** pnpm 配置：每个平台包都用 override 指到 tgz。平台包的版本号在 npm 上也有，漏一个就会悄悄从 npm 装到。 */
-function pnpmWorkspace(text, files, packages) {
+/** pnpm 配置。成员目录还按原来的布局写，产品根提上去时一起改。 */
+function pnpmWorkspace(text, carried) {
   const sections = yamlSections(text);
   for (const key of droppedSections) sections.delete(key);
   const [title, ...patches] = sections.get('patchedDependencies').split(/(?<=\n)/);
-  const carriedPatches = patches.filter(line => files.has(line.trim().split(': ').at(-1)));
-  const overrides = [...packages].map(([name, { spec }]) => `  '${name}': ${spec}\n`);
+  const carriedPatches = patches.filter(line => carried.has(line.trim().split(': ').at(-1)));
   sections.set('patchedDependencies', [title, ...carriedPatches].join(''));
   sections.set('autoInstallPeers', 'autoInstallPeers: false\n');
-  sections.set('overrides', sections.get('overrides') + overrides.join(''));
-  return ["packages:\n  - 'apps/*'\n  - 'packages/*'\n", ...sections.values()].join('');
+  return [`packages:\n  - '${product}/apps/*'\n  - '${product}/packages/*'\n`, ...sections.values()].join('');
 }
 
 /**
- * 把从仓库根带走的文件放进产品目录。
+ * 每个平台包都用 override 指到 tgz。平台包的版本号在 npm 上也有，漏一个就会悄悄从 npm 装到。
  *
- * @param {import('./rules.mjs').Files} files 产品目录里的文件
- * @param {(file: string) => string | Buffer} root 读仓库根的一个文件
- * @param {typeof carriedFiles} [carried]
+ * @param {import('./rules.mjs').Files} files 带着 {@link rootFiles} 的整棵树
+ * @param {Map<string, { version: string, spec: string }>} packages 平台包：包名 → 版本与安装来源
  * @returns {import('./rules.mjs').Files}
- * @throws 产品里已经有同名文件
  */
-export function carry(files, root, carried = carriedFiles) {
+export function overridePlatform(files, packages) {
+  const overrides = [...packages].map(([name, { spec }]) => `  '${name}': ${spec}\n`).join('');
+  const edit = text => text.replace(yamlSections(text).get('overrides'), section => section + overrides);
+  return applyRules(files, [{ reason: '平台包从 tgz 装', files: ['pnpm-workspace.yaml'], edit }]);
+}
+
+/** 从仓库根带走的文件，只在本仓库成立的段落去掉。 */
+function carry(files, root, carried) {
   const existing = carried.filter(({ file }) => files.has(file)).map(({ file }) => file);
   if (existing.length) throw new Error(`模板里已经有 ${existing.join('、')}，和仓库根的合成一份，再从带走的清单里去掉`);
-  const added = new Map([...files, ...carried.map(({ file }) => /** @type {const} */ ([file, root(file)]))]);
   const edits = carried.filter(({ edit }) => edit);
   return applyRules(
-    added,
+    new Map(carried.map(({ file }) => [file, root(file)])),
     edits.map(({ file, reason, edit }) => ({ reason, files: [file], edit }))
   );
 }
 
 /**
- * 写出新仓库的根配置。
+ * 新仓库根上的文件：从本仓库根带走的，加上照着改写的配置。里面的路径还按原来的布局写，与 `rx-admin-template/` 放在一起是拆分的第一个提交。
  *
- * @param {import('./rules.mjs').Files} files `detach()` 的结果
+ * @param {import('./rules.mjs').Files} files 产品目录里的文件，路径相对产品根
  * @param {object} options
  * @param {(file: string) => string} options.root 读仓库根的一个文件
- * @param {Map<string, { version: string, spec: string }>} options.packages 平台包：包名 → 版本与安装来源
+ * @param {typeof carriedFiles} [options.carried]
  * @param {Record<string, string[]>} [options.tools]
- * @returns {import('./rules.mjs').Files}
+ * @returns {import('./rules.mjs').Files} 路径相对仓库根
+ * @throws 产品里已经有同名文件
  */
-export function configureRoot(files, { root, packages, tools = toolGroups }) {
+export function rootFiles(files, { root, carried = carriedFiles, tools = toolGroups }) {
+  const taken = carry(files, root, carried);
   return new Map([
-    ...files,
+    ...taken,
     ['package.json', packageJson(files.get('package.json'), root, tools)],
     ['nx.json', nxJson(root('nx.json'))],
     ['tsconfig.base.json', tsconfigBase(root('tsconfig.base.json'))],
     ['tsconfig.json', tsconfig(root('tsconfig.json'))],
-    ['pnpm-workspace.yaml', pnpmWorkspace(root('pnpm-workspace.yaml'), files, packages)]
+    ['pnpm-workspace.yaml', pnpmWorkspace(root('pnpm-workspace.yaml'), taken)]
   ]);
 }

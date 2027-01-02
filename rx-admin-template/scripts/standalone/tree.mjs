@@ -1,6 +1,6 @@
 /** 从某次提交读文件，写到目录里。不看工作区：没提交的改动不会混进副本。 */
 import { execFileSync } from 'node:child_process';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const git = (repository, args, input) =>
@@ -91,6 +91,18 @@ export async function writeTree(root, files) {
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, content);
   }
+}
+
+/**
+ * 把一个 git 仓库的工作区整个换成另一份内容。
+ *
+ * @param {string} root
+ * @param {import('./rules.mjs').Files} files
+ */
+export async function replaceTree(root, files) {
+  const entries = (await readdir(root)).filter(name => name !== '.git');
+  await Promise.all(entries.map(name => rm(path.join(root, name), { recursive: true })));
+  await writeTree(root, files);
 }
 
 /**

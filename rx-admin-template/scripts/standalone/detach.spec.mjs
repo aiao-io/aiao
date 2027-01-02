@@ -85,8 +85,4 @@ describe('断开平台源码（T32）', () => {
     assert.match(page, /产品门禁/);
     assert.match(text('scripts/dev/services.spec.mjs'), /dependsOn, \['dev-ports'\]\);/);
   });
-
-  it('补上只在新仓库成立的用例', () => {
-    assert.match(text('deploy/scripts/git-state.spec.mjs'), /gitState/);
-  });
 });
