@@ -13,7 +13,11 @@ import { applyRules, editJson } from './rules.mjs';
  */
 export const carriedFiles = [
   { file: '.editorconfig', reason: '编辑器的缩进与换行' },
-  { file: '.gitattributes', reason: '换行与二进制文件' },
+  {
+    file: '.gitattributes',
+    reason: '换行与二进制文件，加上 vendor/ 里的协作包',
+    edit: text => `${text}*.tgz binary\n`
+  },
   { file: '.gitignore', reason: '构建产物、环境文件与本地生成物' },
   { file: '.nvmrc', reason: 'Node 版本' },
   { file: '.nxignore', reason: '示例环境文件入库，改它要重跑产品根的单测' },

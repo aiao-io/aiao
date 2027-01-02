@@ -324,6 +324,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 
 - 在本机的临时 git 仓库里走一遍 T31～T33，以及 T34 里能在本机跑的检查，不推到 GitHub。0.1.0 还没发布，平台包用 T23 打出的 tgz。目的是找出漏掉的文件与配置。
 - T26 的脚本照建仓的几步走。`check.mjs --out=<空目录>` 写出一个 git 仓库，导入、提升、断开平台源码、文档与链接各一个提交。`--prepare=<空目录>` 再把锁文件按新仓库的依赖裁好、单独提交，克隆到旁边，用冻结的锁文件装好留下，别的演练在克隆里接着跑。独立安装检查走同一条路，所以碰模板的 PR 都会验证克隆之后装得上。
+- 协作包的 tgz 已经照 T32 的做法放在 `vendor/` 里提交，`vendor/README.md` 记着来源提交与 sha256。其余 `@aiao/*` 在预演里指到仓库旁边的 `platform/`，换成 npm 上的正式版是 T32 的事。
 - 完成标准：至少一端的全栈用例全绿；需要从根目录带走的文件清单齐全；[附录](#附录路径改写)里的改写都能由脚本重复执行。
 
 ### 阶段 6：发布 0.1.0
@@ -365,7 +366,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 
 **T32 断开平台源码**
 
-- 删掉指向平台包的 `tsconfig` 引用、`@aiao/source` 条件与测试别名，构建配置改用 `@aiao/rx-admin` 的 `createBootstrapScript`；`workspace:*` 换成 0.1.0，协作包换成 `vendor/` 里的文件。
+- 删掉指向平台包的 `tsconfig` 引用、`@aiao/source` 条件与测试别名，构建配置改用 `@aiao/rx-admin` 的 `createBootstrapScript`；`workspace:*` 换成 0.1.0，协作包换成 `vendor/` 里的文件。`vendor/` 与它的登记由改写脚本从打包的 `manifest.json` 生成（见 T27），要从发布标签打，不能带没提交的改动。
 - 删掉指向留在本仓库的项目的 Nx 依赖。`implicitDependencies` 不删，Nx 直接报错；`dependsOn` 不删，Nx 只警告，前置任务会无声消失，CI 要把这条警告当成失败。
 - 删掉 `inputs` 里指向 `packages/` 平台包与 `docker/` 的路径，平台那一侧改由锁文件与 `vendor/` 里的协作包文件触发；sqlite-wasm 的资源目录改为从安装好的依赖里解析。
 - 去掉只在本仓库有用的 `standalone-check`、改写脚本和两份清单；`check-boundary.mjs` 只留「不许离开仓库」这一项。

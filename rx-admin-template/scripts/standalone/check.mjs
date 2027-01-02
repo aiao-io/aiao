@@ -28,6 +28,7 @@ import { formatChanged } from './format.mjs';
 import { product } from './hoist.mjs';
 import { compiledProblems } from './installed.mjs';
 import { applyPending, describePending, evidenceGates, pendingProblems } from './pending.mjs';
+import { platformPackages, vendoredFiles } from './platform.mjs';
 import { prepareCopy, writeRepository } from './prepare.mjs';
 import { assertReady, probes } from './prerequisites.mjs';
 import { switchProblems, treeProblems } from './problems.mjs';
@@ -53,26 +54,21 @@ const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 const git = (...args) => execFileSync('git', args, { cwd: workspaceRoot, encoding: 'utf8' }).trim();
 
 /**
- * 平台包：包名 → 版本与安装来源，tgz 放在副本旁边的 `platform/`。
+ * 打平台包时写的清单。
  *
  * @throws 打包之后平台又改过：装的就不是这次提交的平台
  */
-function platformPackages(directory, commit) {
+function readManifest(directory, commit) {
   const manifest = readJson(path.join(directory, 'manifest.json'));
   const changed =
     manifest.commit === commit ? '' : git('diff', '--name-only', manifest.commit, commit, '--', 'packages', 'docker');
   if (changed) throw new Error(`${directory} 是从 ${manifest.commit} 打的，平台之后改过，重新打一份：\n${changed}`);
   if (manifest.dirty) console.warn('⚠️ 打平台包时工作区里有没提交的改动，装的可能不是提交里的平台');
-  return new Map(
-    Object.entries(manifest.packages).map(([name, { version, file }]) => [
-      name,
-      { version, spec: `file:../platform/${file}` }
-    ])
-  );
+  return manifest;
 }
 
 /** 改写的每一步，与装之前就查得出的问题。 */
-async function buildSteps(commit, packages, pending) {
+async function buildSteps(commit, { packages, vendored }, pending) {
   const files = readDirectory(workspaceRoot, commit, product);
   const root = file => readFileAt(workspaceRoot, commit, file);
   const source = { commit, typeOf: pathTypes(workspaceRoot, commit) };
@@ -81,7 +77,7 @@ async function buildSteps(commit, packages, pending) {
   const entries = allowedEntries(JSON.parse(root('packages/rx-collaboration/package.json')));
   const unchanged = new Map([...files, ...underProduct(files)]);
   const format = async step => ({ ...step, files: await formatChanged(step.files, unchanged, workspaceRoot) });
-  const steps = await Promise.all(convertSteps(files, { root, outside, packages, source }).map(format));
+  const steps = await Promise.all(convertSteps(files, { root, outside, packages, vendored, source }).map(format));
   const atSwitch = JSON.parse(files.get('scripts/boundary/at-switch.json'));
   const problems = [
     ...switchProblems(files, { outside, entries, allowlist, atSwitch }),
@@ -159,9 +155,11 @@ async function rehearse(directory, given, pending) {
   const platform = path.join(directory, 'platform');
   await placePlatform(platform, given);
   const commit = git('rev-parse', 'HEAD');
-  const packages = platformPackages(platform, commit);
+  const manifest = readManifest(platform, commit);
+  const packages = platformPackages(manifest);
+  const vendored = await vendoredFiles(platform, manifest);
   return {
-    ...(await buildSteps(commit, packages, pending)),
+    ...(await buildSteps(commit, { packages, vendored }, pending)),
     packages,
     tree: git('rev-parse', `${commit}:${product}`),
     rootLock: readFileAt(workspaceRoot, commit, 'pnpm-lock.yaml')

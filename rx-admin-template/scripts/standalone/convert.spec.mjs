@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { convert, convertSteps } from './convert.mjs';
-import { allowlist, commit, entries, outside, packages, product, typeOf } from './fixture.testing.mjs';
+import { allowlist, commit, entries, outside, packages, product, typeOf, vendored } from './fixture.testing.mjs';
 import { switchProblems, treeProblems } from './problems.mjs';
 
 /** 仓库根的配置，只留改写用得到的几项。 */
@@ -48,7 +48,7 @@ const carried = ['.nxignore', '.prettierrc', 'patches/typescript@6.0.3.patch', '
   reason: '新仓库也要用'
 }));
 const source = { commit, typeOf };
-const options = { root: file => root[file], outside, packages, source, tools, carried };
+const options = { root: file => root[file], outside, packages, vendored, source, tools, carried };
 const context = { outside, packages, source, entries, allowlist };
 const converted = () => convert(product(), options);
 const problems = (files, extra = {}) => treeProblems(files, { ...context, ...extra });
@@ -148,6 +148,10 @@ describe('分步改写，一步一个提交', () => {
     for (const [name, { spec }] of packages)
       assert.ok(detached.get('pnpm-workspace.yaml').includes(`  '${name}': ${spec}\n`), name);
     assert.match(detached.get('deploy/scripts/lib/paths.mjs'), /'node_modules', '@aiao', 'rx-collaboration'/);
+    for (const [file, content] of vendored) {
+      assert.equal(detached.get(file), content, `${file} 与指到它的 override 在同一个提交里`);
+      assert.ok(!hoisted.has(file), file);
+    }
     assert.ok(!detached.has('scripts/standalone/check.mjs'));
     assert.equal(detached.get('README.md'), product().get('README.md'));
     assert.ok(documented.get('README.md').includes(`/blob/${commit}/packages/rx-collaboration/README.md`));

@@ -29,15 +29,16 @@ export const underProduct = files => new Map([...files].map(([file, content]) =>
  * @param {(file: string) => string} options.root 读仓库根的一个文件
  * @param {Map<string, string>} options.outside 留在平台仓库的 Nx 项目：名称 → 目录
  * @param {Map<string, { version: string, spec: string }>} options.packages 平台包：包名 → 版本与安装来源
+ * @param {import('./rules.mjs').Files} options.vendored 写进树里的协作包与它的登记
  * @param {import('./links.mjs').Source} options.source 来源提交，文档链接也固定到它
  * @param {Parameters<typeof rootFiles>[1]['carried']} [options.carried]
  * @param {Record<string, string[]>} [options.tools]
  * @returns {Step[]} 路径相对新仓库的根
  */
-export function convertSteps(files, { root, outside, packages, source, carried, tools }) {
+export function convertSteps(files, { root, outside, packages, vendored, source, carried, tools }) {
   const atRoot = rootFiles(files, { root, carried, tools });
   const hoisted = hoist(new Map([...files, ...atRoot]));
-  const detached = overridePlatform(detach(hoisted, { outside, packages }), packages);
+  const detached = new Map([...overridePlatform(detach(hoisted, { outside, packages }), packages), ...vendored]);
   return [
     {
       message: `导入 ${product}/，配上精简过的根配置\n\n来源：${aiaoRepository}/tree/${source.commit}/${product}`,

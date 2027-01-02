@@ -40,8 +40,14 @@ export const packages = new Map([
   ['@aiao/rx-admin', { version: '0.0.33', spec: 'file:../platform/aiao-rx-admin-0.0.33.tgz' }],
   [
     '@aiao/rx-collaboration',
-    { version: '0.0.33-unreleased.h0', spec: 'file:../platform/aiao-rx-collaboration-0.0.33-unreleased.h0.tgz' }
+    { version: '0.0.33-unreleased.h0', spec: 'file:vendor/aiao-rx-collaboration-0.0.33-unreleased.h0.tgz' }
   ]
+]);
+
+/** 写进树里的协作包与它的登记。 */
+export const vendored = new Map([
+  ['vendor/aiao-rx-collaboration-0.0.33-unreleased.h0.tgz', Buffer.from([0x1f, 0x8b, 0])],
+  ['vendor/README.md', '# 以文件安装的包\n']
 ]);
 
 /** 协作包允许使用的入口。 */
