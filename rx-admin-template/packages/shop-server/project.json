@@ -44,7 +44,7 @@
       "cache": true,
       "dependsOn": ["^build"],
       "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
-      "inputs": ["default", "^production"]
+      "inputs": ["default", "^production", "{workspaceRoot}/packages/rx-collaboration/**/*"]
     },
     "test-integration": {
       "executor": "nx:run-commands",

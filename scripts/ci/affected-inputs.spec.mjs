@@ -139,6 +139,11 @@ test('协作包与它自己的全栈用例项目里跟踪的每个文件都选�
   assert.deepEqual(unselected(files, 'rx-collaboration:test'), []);
 });
 
+test('协作包里跟踪的每个文件都选中商城服务的 test：它拿商城现在的表名、实体名与函数名查整个协作包', () => {
+  const files = trackedFiles('packages/rx-collaboration');
+  assert.deepEqual(unselected(files, 'rx-admin-template-shop-server:test'), []);
+});
+
 test('只改平台包的用例时，管理台产品根的 test 照样跑：AC 对照表核对那些用例的标题', () => {
   const evidence = [
     'packages/rx-collaboration/src/server/repository.integration.spec.ts',

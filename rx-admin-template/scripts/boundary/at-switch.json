@@ -134,7 +134,7 @@
   },
   { "file": "packages/shop-server/eslint.config.mjs", "kind": "eslint.config.mjs", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/project.json", "kind": "coverage", "count": 1, "task": "T31" },
-  { "file": "packages/shop-server/project.json", "kind": "inputs", "count": 4, "task": "T32" },
+  { "file": "packages/shop-server/project.json", "kind": "inputs", "count": 5, "task": "T32" },
   { "file": "packages/shop-server/project.json", "kind": "node_modules", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/tsconfig.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/tsconfig.lib.json", "kind": "packages/*", "count": 8, "task": "T32" },

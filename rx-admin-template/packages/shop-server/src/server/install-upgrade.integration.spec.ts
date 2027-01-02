@@ -96,6 +96,9 @@ const startPointOf = async (pool: pg.Pool) =>
   detectStartPoint(pool, 'standalone', await installSetBaseline({}, await readApplication(shopApplication)));
 const rerunMigrations = (pool: pg.Pool) => rerunProductMigrationsOn(pool, undefined, shopApplication);
 
+/** 让人去跑安装步骤的提示，括号里要写明命令；整句由协作包的 `install.spec.ts` 与 `install-check.spec.ts` 逐字核对。 */
+const installStep = /run the install step \([\w:-]+\)/;
+
 /** 这个库里有几个会话在等锁。 */
 const waitingForLocks = (pool: pg.Pool) =>
   countOf(pool, "pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
@@ -341,11 +344,11 @@ describe(`从 ${version} 装的库升级`, () => {
     );
     const refused = await rerunMigrations(db.pool).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(InstallRefused);
-    expect((refused as Error).message).toContain('run the install step (');
+    expect((refused as Error).message).toMatch(installStep);
     const deviations = await verifyInstallSet(db.pool, withShop);
     expect(deviations).toHaveLength(1);
     expect(deviations[0]).toContain('is an older version than this package');
-    expect(deviations[0]).toContain('run the install step (');
+    expect(deviations[0]).toMatch(installStep);
     expect(await digestOf(db.pool)).toEqual(before);
   });
 
