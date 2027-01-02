@@ -3,6 +3,8 @@ name: Admin deploy acceptance
 # 两个 job 互不依赖，各用一台 runner：deploy 是部署验收，guard 是误授权演练。
 # 触发：gh workflow run admin-deploy-acceptance.yml --ref <分支> [-f job=deploy|guard]，不给 job 时两个都跑，发版检查两个都要。
 # 同一分支上以同一个 job 值再触发，会取消前一次没跑完的；值不同互不影响。
+# 模板搬家的预演（standalone-rehearsal.yml）也调用它，另给一个副本目录：两个 job 先在那里装好搬出去的副本，再在里面跑同样的步骤。
+# 产品目录因此一律写成 TEMPLATE_DIR：在本仓库里是子目录，在副本里就是仓库根。
 #
 # guard：ADMIN-US-279 的误授权演练，自己起一次性栈，跑完删栈。它对整个栈误授权，不能与别的用例同栈，PR 的 CI 里没有它。
 #
@@ -30,6 +32,16 @@ on:
         type: choice
         default: all
         options: [all, deploy, guard]
+  workflow_call:
+    inputs:
+      job:
+        description: 同手动触发的 job
+        required: true
+        type: string
+      directory:
+        description: 搬出去的副本放在哪里，写法见 .github/actions/standalone-copy
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -43,6 +55,7 @@ env:
   NX_DAEMON: false
   NX_NO_CLOUD: true
   NODE_OPTIONS: --max-old-space-size=6144
+  TEMPLATE_DIR: ${{ inputs.directory || 'rx-admin-template' }}
 
 jobs:
   deploy:
@@ -50,6 +63,9 @@ jobs:
     if: ${{ inputs.job != 'guard' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ${{ inputs.directory || github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +75,10 @@ jobs:
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
       - uses: ./.github/actions/playwright-chromium
+      - uses: ./.github/actions/standalone-copy
+        if: ${{ inputs.directory }}
+        with:
+          directory: ${{ inputs.directory }}
 
       - name: 1 migration-check（干净栈）
         run: |
@@ -110,21 +130,24 @@ jobs:
         with:
           name: deploy-acceptance-e2e
           path: |
-            rx-admin-template/apps/fullstack-e2e/test-results
-            rx-admin-template/deploy/local/.state/acceptance
-            rx-admin-template/deploy/local/.state/acceptance.jsonl
-            rx-admin-template/deploy/local/.state/deployments.jsonl
+            ${{ env.TEMPLATE_DIR }}/apps/fullstack-e2e/test-results
+            ${{ env.TEMPLATE_DIR }}/deploy/local/.state/acceptance
+            ${{ env.TEMPLATE_DIR }}/deploy/local/.state/acceptance.jsonl
+            ${{ env.TEMPLATE_DIR }}/deploy/local/.state/deployments.jsonl
           retention-days: 7
           if-no-files-found: ignore
       - name: Stack logs on failure
         if: ${{ failure() }}
-        run: docker ps -a; docker compose -f rx-admin-template/deploy/local/docker-compose.yml logs --tail=200 2>&1 | tail -400 || true
+        run: docker ps -a; docker compose -f "$TEMPLATE_DIR/deploy/local/docker-compose.yml" logs --tail=200 2>&1 | tail -400 || true
 
   guard:
     name: guard drill
     if: ${{ inputs.job != 'deploy' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ${{ inputs.directory || github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,6 +157,10 @@ jobs:
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
       - uses: ./.github/actions/playwright-chromium
+      - uses: ./.github/actions/standalone-copy
+        if: ${{ inputs.directory }}
+        with:
+          directory: ${{ inputs.directory }}
 
       # 失败时入口脚本自己把网关与 PostgREST 的错误打进日志，栈随后就删
       - name: Run guard drill
@@ -144,6 +171,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: guard-drill-e2e
-          path: rx-admin-template/apps/fullstack-e2e/test-results
+          path: ${{ env.TEMPLATE_DIR }}/apps/fullstack-e2e/test-results
           retention-days: 7
           if-no-files-found: ignore
