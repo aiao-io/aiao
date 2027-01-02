@@ -1,0 +1,18 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "useCountNeighbors",
+        "kind": "value"
+      },
+      {
+        "name": "useGraphNeighbors",
+        "kind": "value"
+      },
+      {
+        "name": "useGraphPaths",
+        "kind": "value"
+      }
+    ]
+  }
+}

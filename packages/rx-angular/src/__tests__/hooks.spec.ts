@@ -1,20 +1,16 @@
 import { ENTITY_STATIC_TYPES, type UUID } from '@aiao/rx';
-import { createGraphQueryResult } from '@aiao/rx-plugin-graph';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject, EMPTY, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   useCount,
-  useCountNeighbors,
   useFind,
   useFindAll,
   useFindByCursor,
   useFindOne,
   useFindOneOrFail,
   useGet,
-  useGraphNeighbors,
-  useGraphPaths,
   useRepositoryQuery
 } from '../hooks';
 
@@ -30,30 +26,13 @@ interface CursorOptions extends QueryOptions {
   limit?: number;
 }
 
-interface EntityScopedOptions {
-  entityId: string;
-}
-
-interface NeighborOptions extends EntityScopedOptions {
-  direction?: 'in' | 'out';
-  level?: number;
-}
-
-interface PathOptions {
-  fromId: string;
-  maxDepth?: number;
-  toId: string;
-}
-
 interface TestEntityStaticTypes {
   countOptions: QueryOptions;
   findAllOptions: QueryOptions;
   findByCursorOptions: CursorOptions;
-  findNeighborsOptions: NeighborOptions;
   findOneOptions: QueryOptions;
   findOneOrFailOptions: QueryOptions;
   findOptions: QueryOptions;
-  findPathsOptions: PathOptions;
   getOptions: GetOptions;
   idType: string;
 }
@@ -63,11 +42,9 @@ class MockEntity {
     countOptions: {},
     findAllOptions: {},
     findByCursorOptions: {},
-    findNeighborsOptions: { entityId: '' },
     findOneOptions: {},
     findOneOrFailOptions: {},
     findOptions: {},
-    findPathsOptions: { fromId: '', toId: '' },
     getOptions: { id: '' },
     idType: ''
   };
@@ -79,9 +56,6 @@ class MockEntity {
   static findByCursor = vi.fn();
   static findAll = vi.fn();
   static count = vi.fn();
-  static findNeighbors$ = vi.fn();
-  static countNeighbors$ = vi.fn();
-  static findPaths$ = vi.fn();
 
   createdAt = new Date(0);
   id: UUID = '00000000-0000-0000-0000-000000000000';
@@ -534,120 +508,6 @@ describe('hooks', () => {
         TestBed.flushEffects();
 
         expect(resource.hasValue()).toBe(true);
-      });
-    });
-  });
-
-  describe('useGraphNeighbors', () => {
-    it('should call findNeighbors$ method on entity', () => {
-      const friend = Object.assign(new MockEntity(), { id: '2' as UUID, name: 'Friend' });
-      const mockSubject = new BehaviorSubject(
-        createGraphQueryResult(
-          [
-            {
-              node: friend,
-              edge: { sourceId: '1', targetId: '2', direction: 'out' as const },
-              level: 1
-            }
-          ],
-          true
-        )
-      );
-      MockEntity.findNeighbors$.mockReturnValue(mockSubject.asObservable());
-
-      TestBed.runInInjectionContext(() => {
-        const resource = useGraphNeighbors(TestEntity, {
-          entityId: 'user-1',
-          direction: 'out',
-          level: 1
-        });
-
-        resource.value();
-        TestBed.flushEffects();
-
-        expect(MockEntity.findNeighbors$).toHaveBeenCalledWith({
-          entityId: 'user-1',
-          direction: 'out',
-          level: 1
-        });
-        expect(resource.value().truncated).toBe(true);
-        expect(resource.value()[0]?.node.name).toBe('Friend');
-      });
-    });
-  });
-
-  describe('useCountNeighbors', () => {
-    it('should call countNeighbors$ method on entity', () => {
-      const mockSubject = new BehaviorSubject(5);
-      MockEntity.countNeighbors$.mockReturnValue(mockSubject.asObservable());
-
-      TestBed.runInInjectionContext(() => {
-        const resource = useCountNeighbors(TestEntity, { entityId: 'user-1' });
-
-        resource.value();
-        TestBed.flushEffects();
-
-        expect(MockEntity.countNeighbors$).toHaveBeenCalled();
-      });
-    });
-
-    it('should return 0 as default value', () => {
-      const mockSubject = new Subject();
-      MockEntity.countNeighbors$.mockReturnValue(mockSubject.asObservable());
-
-      TestBed.runInInjectionContext(() => {
-        const resource = useCountNeighbors(TestEntity, { entityId: 'user-1' });
-
-        expect(resource.value()).toBe(0);
-      });
-    });
-  });
-
-  describe('useGraphPaths', () => {
-    it('should call findPaths$ method on entity', () => {
-      const from = Object.assign(new MockEntity(), { id: '1' as UUID });
-      const to = Object.assign(new MockEntity(), { id: '2' as UUID });
-      const mockPaths = createGraphQueryResult(
-        [
-          {
-            nodes: [from, to],
-            edges: [{ sourceId: '1', targetId: '2' }],
-            length: 1
-          }
-        ],
-        true
-      );
-      const mockSubject = new BehaviorSubject(mockPaths);
-      MockEntity.findPaths$.mockReturnValue(mockSubject.asObservable());
-
-      TestBed.runInInjectionContext(() => {
-        const resource = useGraphPaths(TestEntity, {
-          fromId: 'user-1',
-          toId: 'user-2',
-          maxDepth: 5
-        });
-
-        resource.value();
-        TestBed.flushEffects();
-
-        expect(MockEntity.findPaths$).toHaveBeenCalledWith({
-          fromId: 'user-1',
-          toId: 'user-2',
-          maxDepth: 5
-        });
-        expect(resource.value().truncated).toBe(true);
-        expect(resource.value()[0]?.nodes.map(node => node.id)).toEqual(['1', '2']);
-      });
-    });
-
-    it('should return empty array as default value', () => {
-      const mockSubject = new Subject();
-      MockEntity.findPaths$.mockReturnValue(mockSubject.asObservable());
-
-      TestBed.runInInjectionContext(() => {
-        const resource = useGraphPaths(TestEntity, { fromId: '1', toId: '2' });
-
-        expect(resource.value()).toEqual([]);
       });
     });
   });

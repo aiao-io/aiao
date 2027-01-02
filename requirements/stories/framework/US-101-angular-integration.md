@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-001-core-mvp
 created: 2025-12-08
-updated: 2026-11-16
+updated: 2026-12-31
 tags: [framework, angular]
 ---
 
@@ -19,21 +19,21 @@ tags: [framework, angular]
 
 ## 验收标准
 
-| #   | 前置条件                                                 | 操作                                    | 预期结果                                                                    | 状态 |
-| --- | -------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------- | ---- |
-| 1   | 调用 `provideAiaoRx(rx)`                                 | 注入 providers                          | AiaoRX 实例可通过 DI 获取                                                   | ✅   |
-| 2   | 使用 `useFind(Entity, options)`                          | 数据变更                                | Signal 自动更新                                                             | ✅   |
-| 3   | 返回 `AiaoRxResource<T>`                                 | 访问 `.value` / `.isLoading` / `.error` | 提供完整的加载状态                                                          | ✅   |
-| 4   | 组件销毁                                                 | `DestroyRef` 触发                       | 自动取消 RxJS 订阅                                                          | ✅   |
-| 5   | `useGet/useFindOne/useFindOneOrFail/useFindAll/useCount` | 调用                                    | 均可用                                                                      | ✅   |
-| 6   | `useFindByCursor` hook                                   | 游标分页                                | 返回正确的分页数据                                                          | ✅   |
-| 7   | `InfiniteScrollingList` class / `useInfiniteScroll`      | 滚动到底部                              | 自动加载下一页                                                              | ✅   |
-| 8   | `useAction` / `useState` / `usePersistedState`           | 使用                                    | `useAction` 提供异步操作状态，`useState` / `usePersistedState` 管理持久状态 | ✅   |
-| 9   | Graph hooks；Tree hooks 在 `rx-plugin-tree-angular`      | 使用树形/图数据实体                     | 提供对应 API                                                                | ✅   |
-| 10  | `ChangeDetector` directive                               | 绑定到组件                              | 优化变更检测性能                                                            | ✅   |
-| 11  | `provideAiaoRx` 收 `AiaoRxSource`                        | 传实例 / Promise / 工厂                 | 三端接受同一联合类型                                                        | ✅   |
-| 12  | 数据库尚未就绪                                           | `useAiaoRx()` / `useAiaoRxOptional()`   | 前者抛错、后者返回 `undefined`                                              | ✅   |
-| 13  | 注入器销毁                                               | source 是工厂/Promise vs 已就绪实例     | 只断开 provider 自己造的                                                    | ✅   |
+| #   | 前置条件                                                             | 操作                                    | 预期结果                                                                    | 状态 |
+| --- | -------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------- | ---- |
+| 1   | 调用 `provideAiaoRx(rx)`                                             | 注入 providers                          | AiaoRX 实例可通过 DI 获取                                                   | ✅   |
+| 2   | 使用 `useFind(Entity, options)`                                      | 数据变更                                | Signal 自动更新                                                             | ✅   |
+| 3   | 返回 `AiaoRxResource<T>`                                             | 访问 `.value` / `.isLoading` / `.error` | 提供完整的加载状态                                                          | ✅   |
+| 4   | 组件销毁                                                             | `DestroyRef` 触发                       | 自动取消 RxJS 订阅                                                          | ✅   |
+| 5   | `useGet/useFindOne/useFindOneOrFail/useFindAll/useCount`             | 调用                                    | 均可用                                                                      | ✅   |
+| 6   | `useFindByCursor` hook                                               | 游标分页                                | 返回正确的分页数据                                                          | ✅   |
+| 7   | `InfiniteScrollingList` class / `useInfiniteScroll`                  | 滚动到底部                              | 自动加载下一页                                                              | ✅   |
+| 8   | `useAction` / `useState` / `usePersistedState`                       | 使用                                    | `useAction` 提供异步操作状态，`useState` / `usePersistedState` 管理持久状态 | ✅   |
+| 9   | 树 / 图 hook 在 `rx-plugin-tree-angular` / `rx-plugin-graph-angular` | 使用树形/图数据实体                     | 提供对应 API                                                                | ✅   |
+| 10  | `ChangeDetector` directive                                           | 绑定到组件                              | 优化变更检测性能                                                            | ✅   |
+| 11  | `provideAiaoRx` 收 `AiaoRxSource`                                    | 传实例 / Promise / 工厂                 | 三端接受同一联合类型                                                        | ✅   |
+| 12  | 数据库尚未就绪                                                       | `useAiaoRx()` / `useAiaoRxOptional()`   | 前者抛错、后者返回 `undefined`                                              | ✅   |
+| 13  | 注入器销毁                                                           | source 是工厂/Promise vs 已就绪实例     | 只断开 provider 自己造的                                                    | ✅   |
 
 ## 技术笔记
 
@@ -51,8 +51,9 @@ tags: [framework, angular]
 ## 实现文件
 
 - `packages/rx-angular/src/rx.provider.ts` — DI Provider
-- `packages/rx-angular/src/hooks.ts` — Hooks 核心（含 `useGraphNeighbors` / `useGraphPaths` 等 Graph hooks）
+- `packages/rx-angular/src/hooks.ts` — Hooks 核心
 - `packages/rx-plugin-tree-angular/src/use-tree.ts` — Tree hooks（`useFindDescendants` 等，随 tree 插件外移）
+- `packages/rx-plugin-graph-angular/src/use-graph.ts` — Graph hooks（`useGraphNeighbors` 等，0.1.0 随 graph 插件外移）
 - `packages/rx-angular/src/use-infinite-scroll.ts` / `InfiniteScrollingList.ts` — 无限滚动
 - `packages/rx-angular/src/rx-change-detector.directive.ts` — 变更检测优化
 - `packages/rx-angular/src/use-action.ts` / `use-state.ts` / `use-persisted-state.ts` — localStorage 状态管理

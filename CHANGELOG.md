@@ -38,6 +38,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 ### ⚠️ Breaking Changes
 
 - **全部 `@aiao/*`（互相只认同一个版本）:** 它们之间的 `dependencies` 与 `peerDependencies` 从 `^<版本>` 改成精确版本，第三方依赖不变。以前从 `0.1.x` 起会新旧混装，核心比插件新时包管理器也不提示；现在版本不一致时，npm 第一次安装报 `ERESOLVE`，pnpm 给出 peer 警告。
+- **rx-angular / rx-react / rx-vue（图 hook 搬家）:** `useGraphNeighbors`、`useCountNeighbors`、`useGraphPaths` 改由新包 `@aiao/rx-plugin-graph-angular`、`-react`、`-vue` 导出，名字、参数、返回值都没变；类型 `GraphPath`、`GraphQueryResult`、`NeighborResult` 从 `@aiao/rx-plugin-graph` 导入。三个框架包不再要求安装 `@aiao/rx-plugin-graph`，没用图的应用可以卸掉它。→ [图绑定拆包](https://docs.aiao.io/docs/migration/graph-bindings-split)
 - **rx-adapter-sqliteai（`@sqliteai/sqlite-wasm` 由应用安装）:** 从普通依赖改成必装的 peer，版本不变。我们的包是 MIT，以前 `dist/assets/` 里却带着它的代码与 WASM，它的许可文件是修改过的 Elastic License 2.0；现在不带了。
 - **rx-adapter-wa-sqlite / rx-adapter-miniprogram（不再装 `wa-sqlite`）:** 引擎文件随适配器发布，安装适配器不会再带上 `wa-sqlite` 这个包，从它里面取文件的旧写法失效。引擎的版本与文件内容没有变，数据库不用动。
 - **Supabase 参考 SQL（推送前多查几样）:** 对不上的整批拒绝，错误码 `RX002`，报错说出表名和列名：表没有登记同步，给了表里没有的列（值是空的不算），新建的编号是大写的 uuid，源变更的实体和这张表登记的不是同一个，源变更的类型不是新增、修改、删除。修改留在设备上，处理好之后自动接着推；大写 uuid 的新建要在设备上删掉重建。前两种，跑过补齐脚本就不会碰到。→ [推送报 RX002](https://docs.aiao.io/docs/adapters/supabase#推送报-rx002)

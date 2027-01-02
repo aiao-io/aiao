@@ -31,7 +31,7 @@ bootstrapApplication(AppComponent, {
 - `useFindByCursor` reads a page.
 - `useCount` counts matching rows.
 
-Graph API: `useGraphNeighbors`, `useCountNeighbors`, and `useGraphPaths` query entities configured with the graph plugin.
+Graph queries (`useGraphNeighbors`, `useCountNeighbors`, `useGraphPaths`) are not part of this package; [`@aiao/rx-plugin-graph-angular`](../rx-plugin-graph-angular/README.md) provides them. Tree queries come from [`@aiao/rx-plugin-tree-angular`](../rx-plugin-tree-angular/README.md).
 
 ```ts
 import { Component } from '@angular/core';

@@ -27,6 +27,18 @@ npm install @aiao/rx @aiao/rx-plugin-graph
 - 只需要普通关联：优先用核心包里的关系定义
 - 需要邻居查询、路径搜索、边权重、边属性：再接入 `@aiao/rx-plugin-graph`
 
+## 框架绑定
+
+三个图查询 hook 在各自的框架包里，三端同名同形：
+
+| 框架    | 包                              | 入口                                                        |
+| :------ | :------------------------------ | :---------------------------------------------------------- |
+| Angular | `@aiao/rx-plugin-graph-angular` | `useGraphNeighbors` / `useCountNeighbors` / `useGraphPaths` |
+| React   | `@aiao/rx-plugin-graph-react`   | 同上                                                        |
+| Vue     | `@aiao/rx-plugin-graph-vue`     | 同上                                                        |
+
+装插件仍在库侧完成（`rx.use(aiaoRxPluginGraph)`），绑定包只负责订阅与状态容器。0.0.33 及更早的版本里，这三个 hook 由 `@aiao/rx-{angular,react,vue}` 导出，见[图绑定拆包](/migration/graph-bindings-split.md)。
+
 ## 推荐阅读
 
 - [GraphEntity 与图结构建模](/plugins/rx-plugin-graph/graph-entity.md)

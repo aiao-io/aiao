@@ -8,9 +8,10 @@ import {
 import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
 import type { I18n } from '@aiao/rx-i18n';
 import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
+import { BrowserPlatformLocation, PlatformLocation } from '@angular/common';
 import { Component, inject, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collaborationLabels } from '../entities/collaboration-labels';
@@ -381,6 +382,38 @@ describe('工作台布局接线（ADMIN-US-237）', () => {
     route.navigate('/branches');
     await vi.waitFor(() => expect(router.url).toBe('/branches'));
     expect(route.current().section).toBe('branches');
+  });
+
+  it('路由到了新地址、还没告诉协作界面时又请求一次同一个地址：历史只多一条，后退一次就回到原来的页签（三端同名用例）', async () => {
+    // 测试模块默认用假的浏览器地址；这里要真的地址与历史
+    TestBed.configureTestingModule({ providers: [{ provide: PlatformLocation, useClass: BrowserPlatformLocation }] });
+    window.history.replaceState(null, '', '/pull/p1?tab=files');
+    const router = TestBed.inject(Router);
+    const behind: string[] = [];
+    // 在页面订阅之前订阅：路由落定时先到这里，桥还是旧的地址
+    const sub = router.events.subscribe(event => {
+      if (!(event instanceof NavigationEnd) || event.url !== '/pull/p1?tab=commits' || behind.length) return;
+      const { route } = lastMount().options;
+      behind.push(route.current().search);
+      route.navigate('/pull/p1?tab=commits');
+    });
+    const push = vi.spyOn(window.history, 'pushState');
+    try {
+      router.initialNavigation();
+      await vi.waitFor(() => expect(router.url).toBe('/pull/p1?tab=files'));
+      await renderPage();
+      const { route } = lastMount().options;
+      route.navigate('/pull/p1?tab=commits');
+      await vi.waitFor(() => expect(route.current().search).toBe('?tab=commits'));
+      expect(behind).toEqual(['?tab=files']);
+      expect(push).toHaveBeenCalledTimes(1);
+      window.history.back();
+      await vi.waitFor(() => expect(route.current().search).toBe('?tab=files'));
+    } finally {
+      sub.unsubscribe();
+      push.mockRestore();
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('「我的修改」页的页签用路径（/my-changes/history，2026-12-11），要定位的版本写在查询里（ADMIN-US-276）：切页签与只换版本都通知协作界面按新地址重绘；地址不变不再通知', async () => {

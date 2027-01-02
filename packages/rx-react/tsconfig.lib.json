@@ -51,9 +51,6 @@
     },
     {
       "path": "../rx-test/tsconfig.lib.json"
-    },
-    {
-      "path": "../rx-plugin-graph/tsconfig.lib.json"
     }
   ]
 }

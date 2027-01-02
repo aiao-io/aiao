@@ -2919,12 +2919,6 @@
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rx-plugin-graph",
-            "optional": false,
-            "range": "workspace:*"
-          },
-          {
-            "kind": "peerDependencies",
             "name": "@aiao/utils",
             "optional": false,
             "range": "workspace:*"
@@ -3397,6 +3391,102 @@
           "source": "src/plugin.ts"
         },
         "role": "plugin",
+        "slots": [],
+        "version": "0.1.0-rc.1"
+      },
+      {
+        "description": "@aiao/rx-plugin-graph-angular",
+        "framework": "angular",
+        "homepage": "https://docs.aiao.io/docs/plugins",
+        "hosts": [
+          "browser"
+        ],
+        "implementationDependencies": [
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx",
+            "optional": false,
+            "range": "workspace:*"
+          },
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx-angular",
+            "optional": false,
+            "range": "workspace:*"
+          },
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx-plugin-graph",
+            "optional": false,
+            "range": "workspace:*"
+          }
+        ],
+        "name": "@aiao/rx-plugin-graph-angular",
+        "role": "binding",
+        "slots": [],
+        "version": "0.1.0-rc.1"
+      },
+      {
+        "description": "@aiao/rx-plugin-graph-react",
+        "framework": "react",
+        "homepage": "https://docs.aiao.io/docs/plugins",
+        "hosts": [
+          "browser"
+        ],
+        "implementationDependencies": [
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx",
+            "optional": false,
+            "range": "workspace:*"
+          },
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx-plugin-graph",
+            "optional": false,
+            "range": "workspace:*"
+          },
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx-react",
+            "optional": false,
+            "range": "workspace:*"
+          }
+        ],
+        "name": "@aiao/rx-plugin-graph-react",
+        "role": "binding",
+        "slots": [],
+        "version": "0.1.0-rc.1"
+      },
+      {
+        "description": "@aiao/rx-plugin-graph-vue",
+        "framework": "vue",
+        "homepage": "https://docs.aiao.io/docs/plugins",
+        "hosts": [
+          "browser"
+        ],
+        "implementationDependencies": [
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx",
+            "optional": false,
+            "range": "workspace:*"
+          },
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx-plugin-graph",
+            "optional": false,
+            "range": "workspace:*"
+          },
+          {
+            "kind": "peerDependencies",
+            "name": "@aiao/rx-vue",
+            "optional": false,
+            "range": "workspace:*"
+          }
+        ],
+        "name": "@aiao/rx-plugin-graph-vue",
+        "role": "binding",
         "slots": [],
         "version": "0.1.0-rc.1"
       },
@@ -4237,12 +4327,6 @@
             "range": "workspace:*"
           },
           {
-            "kind": "peerDependencies",
-            "name": "@aiao/rx-plugin-graph",
-            "optional": false,
-            "range": "workspace:*"
-          },
-          {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
@@ -4313,12 +4397,6 @@
           {
             "kind": "peerDependencies",
             "name": "@aiao/rx",
-            "optional": false,
-            "range": "workspace:*"
-          },
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rx-plugin-graph",
             "optional": false,
             "range": "workspace:*"
           },
@@ -4591,7 +4669,7 @@
       }
     ]
   },
-  "digest": "bbaff5d80b83a06e0df66586e6226c3617411ac185a473b301b18fbdbc29720e",
+  "digest": "60bd4bc1646a7a00f2ab25f8a412c1bbb82211b2ce4b8ec250a4c80af888698d",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,

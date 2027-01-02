@@ -1,26 +1,9 @@
 import { ENTITY_STATIC_TYPES } from '@aiao/rx';
-import {
-  createGraphQueryResult,
-  type GraphPath,
-  type GraphQueryResult,
-  type NeighborResult
-} from '@aiao/rx-plugin-graph';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { EMPTY, Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  useCount,
-  useCountNeighbors,
-  useFind,
-  useFindAll,
-  useFindByCursor,
-  useFindOne,
-  useFindOneOrFail,
-  useGet,
-  useGraphNeighbors,
-  useGraphPaths
-} from '../hooks';
+import { useCount, useFind, useFindAll, useFindByCursor, useFindOne, useFindOneOrFail, useGet } from '../hooks';
 
 type QueryMode = 'async' | 'complete' | 'error' | 'throw' | 'value';
 
@@ -45,8 +28,6 @@ interface TestEntityStaticTypes {
   findByCursorOptions: CursorOptions;
   findAllOptions: QueryOptions;
   countOptions: QueryOptions;
-  findNeighborsOptions: QueryOptions;
-  findPathsOptions: QueryOptions;
 }
 
 const queryMocks = {
@@ -56,10 +37,7 @@ const queryMocks = {
   find: vi.fn<(options: QueryOptions) => Observable<TestEntity[]>>(),
   findByCursor: vi.fn<(options: CursorOptions) => Observable<TestEntity[]>>(),
   findAll: vi.fn<(options: QueryOptions) => Observable<TestEntity[]>>(),
-  count: vi.fn<(options: QueryOptions) => Observable<number>>(),
-  findNeighbors$: vi.fn<(options: QueryOptions) => Observable<GraphQueryResult<NeighborResult<typeof TestEntity>>>>(),
-  countNeighbors$: vi.fn<(options: QueryOptions) => Observable<number>>(),
-  findPaths$: vi.fn<(options: QueryOptions) => Observable<GraphQueryResult<GraphPath<typeof TestEntity>>>>()
+  count: vi.fn<(options: QueryOptions) => Observable<number>>()
 };
 
 class TestEntity {
@@ -71,15 +49,8 @@ class TestEntity {
     findOptions: { key: '' },
     findByCursorOptions: { key: '' },
     findAllOptions: { key: '' },
-    countOptions: { key: '' },
-    findNeighborsOptions: { key: '' },
-    findPathsOptions: { key: '' }
+    countOptions: { key: '' }
   };
-
-  // RAN-014：图 hooks 已收紧到 GraphEntityType，
-  // 实例必须满足 IEntity（id + createdAt + updatedAt）才能作为它们的实参
-  readonly createdAt = new Date(0);
-  readonly updatedAt = new Date(0);
 
   constructor(
     readonly id = 'entity',
@@ -112,18 +83,6 @@ class TestEntity {
 
   static count(options: QueryOptions): Observable<number> {
     return queryMocks.count(options);
-  }
-
-  static findNeighbors$(options: QueryOptions): Observable<GraphQueryResult<NeighborResult<typeof TestEntity>>> {
-    return queryMocks.findNeighbors$(options);
-  }
-
-  static countNeighbors$(options: QueryOptions): Observable<number> {
-    return queryMocks.countNeighbors$(options);
-  }
-
-  static findPaths$(options: QueryOptions): Observable<GraphQueryResult<GraphPath<typeof TestEntity>>> {
-    return queryMocks.findPaths$(options);
   }
 }
 
@@ -167,35 +126,6 @@ const setDefaultQueryResults = (): void => {
   queryMocks.findByCursor.mockReturnValue(of([new TestEntity('cursor')]));
   queryMocks.findAll.mockReturnValue(of([new TestEntity('find-all')]));
   queryMocks.count.mockReturnValue(of(7));
-  queryMocks.findNeighbors$.mockReturnValue(
-    of(
-      createGraphQueryResult(
-        [
-          {
-            node: new TestEntity('neighbor'),
-            edge: { sourceId: 'source', targetId: 'neighbor', direction: 'out' as const },
-            level: 1
-          }
-        ],
-        false
-      )
-    )
-  );
-  queryMocks.countNeighbors$.mockReturnValue(of(3));
-  queryMocks.findPaths$.mockReturnValue(
-    of(
-      createGraphQueryResult(
-        [
-          {
-            nodes: [new TestEntity('from'), new TestEntity('to')],
-            edges: [{ sourceId: 'from', targetId: 'to' }],
-            length: 1
-          }
-        ],
-        false
-      )
-    )
-  );
 };
 
 beforeEach(() => {
@@ -486,10 +416,7 @@ describe('named repository hooks', () => {
       renderHook(() => useFind(TestEntity, options)),
       renderHook(() => useFindByCursor(TestEntity, cursorOptions)),
       renderHook(() => useFindAll(TestEntity, options)),
-      renderHook(() => useCount(TestEntity, options)),
-      renderHook(() => useGraphNeighbors(TestEntity, options)),
-      renderHook(() => useCountNeighbors(TestEntity, options)),
-      renderHook(() => useGraphPaths(TestEntity, options))
+      renderHook(() => useCount(TestEntity, options))
     ];
 
     await waitFor(() => expect(resources.every(resource => resource.result.current.hasValue)).toBe(true));
@@ -501,43 +428,5 @@ describe('named repository hooks', () => {
     expect(queryMocks.findByCursor).toHaveBeenCalledWith(cursorOptions);
     expect(queryMocks.findAll).toHaveBeenCalledWith(options);
     expect(queryMocks.count).toHaveBeenCalledWith(options);
-    expect(queryMocks.findNeighbors$).toHaveBeenCalledWith(options);
-    expect(queryMocks.countNeighbors$).toHaveBeenCalledWith(options);
-    expect(queryMocks.findPaths$).toHaveBeenCalledWith(options);
-  });
-
-  it('preserves graph result structures and truncated state', async () => {
-    const neighbors = createGraphQueryResult(
-      [
-        {
-          node: new TestEntity('neighbor'),
-          edge: { sourceId: 'source', targetId: 'neighbor', direction: 'out' as const },
-          level: 1
-        }
-      ],
-      true
-    );
-    const paths = createGraphQueryResult(
-      [
-        {
-          nodes: [new TestEntity('from'), new TestEntity('to')],
-          edges: [{ sourceId: 'from', targetId: 'to' }],
-          length: 1
-        }
-      ],
-      true
-    );
-    queryMocks.findNeighbors$.mockReturnValue(of(neighbors));
-    queryMocks.findPaths$.mockReturnValue(of(paths));
-
-    const neighborResource = renderHook(() => useGraphNeighbors(TestEntity, { key: 'neighbors' }));
-    const pathResource = renderHook(() => useGraphPaths(TestEntity, { key: 'paths' }));
-
-    await waitFor(() => expect(neighborResource.result.current.hasValue).toBe(true));
-    await waitFor(() => expect(pathResource.result.current.hasValue).toBe(true));
-    expect(neighborResource.result.current.value.truncated).toBe(true);
-    expect(neighborResource.result.current.value[0]?.node.id).toBe('neighbor');
-    expect(pathResource.result.current.value.truncated).toBe(true);
-    expect(pathResource.result.current.value[0]?.nodes.map(node => node.id)).toEqual(['from', 'to']);
   });
 });

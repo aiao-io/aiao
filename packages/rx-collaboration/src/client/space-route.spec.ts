@@ -1,5 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setBasePath } from './base-path.js';
 import { SpaceRouteBridge } from './space-route.js';
+
+/** 浏览器当前的地址（带站点的源），用例按需要改。 */
+const browser = { href: '' };
+beforeEach(() => {
+  browser.href = 'https://app.test/';
+  vi.stubGlobal('location', browser);
+});
+afterEach(() => {
+  setBasePath('/');
+  vi.unstubAllGlobals();
+});
 
 describe('地址与协作界面之间的桥（ADMIN-US-237）', () => {
   it('按站点根下的地址给出位置；地址变了才通知，同一个位置不重复通知；导航交给应用的路由', () => {
@@ -18,8 +30,40 @@ describe('地址与协作界面之间的桥（ADMIN-US-237）', () => {
     bridge.follow('/branches');
     expect(listener).toHaveBeenCalledTimes(1);
     expect(bridge.current().section).toBe('branches');
+    browser.href = 'https://app.test/branches';
     bridge.navigate('/');
     expect(go).toHaveBeenLastCalledWith('/', false);
+  });
+
+  it('要去的就是浏览器现在的地址：替换当前这一条历史，不再新增一条；还没到那个地址、或只差查询与片段的照常新增', () => {
+    const go = vi.fn();
+    const bridge = new SpaceRouteBridge('/pull/p1?tab=files', go);
+    browser.href = 'https://app.test/pull/p1?tab=files';
+    bridge.navigate('/pull/p1?tab=commits');
+    expect(go).toHaveBeenLastCalledWith('/pull/p1?tab=commits', false);
+    // 浏览器到了新地址，应用的路由还没告诉桥（React 的副作用要等重绘）：界面这时重绘又请求一次同一个地址
+    browser.href = 'https://app.test/pull/p1?tab=commits';
+    expect(bridge.current().search).toBe('?tab=files');
+    bridge.navigate('/pull/p1?tab=commits');
+    expect(go).toHaveBeenLastCalledWith('/pull/p1?tab=commits', true);
+    for (const other of ['/pull/p1', '/pull/p1?tab=files', '/pull/p1?tab=commits#diff', '/pull/p2?tab=commits']) {
+      bridge.navigate(other);
+      expect(go, other).toHaveBeenLastCalledWith(other, false);
+    }
+    expect(go).toHaveBeenCalledTimes(6);
+  });
+
+  it('应用部署在子路径下、地址里有还没编码的字符：照样认得出是同一个地址', () => {
+    setBasePath('/admin/');
+    const go = vi.fn();
+    const bridge = new SpaceRouteBridge('/pulls', go);
+    browser.href = 'https://app.test/admin/audit?actor=%E4%B9%99&q=it%27s';
+    bridge.navigate("/audit?actor=乙&q=it's");
+    expect(go).toHaveBeenLastCalledWith("/audit?actor=乙&q=it's", true);
+    // 站点根下的同名地址不是这个应用的
+    browser.href = 'https://app.test/audit';
+    bridge.navigate('/audit');
+    expect(go).toHaveBeenLastCalledWith('/audit', false);
   });
 
   it('旧的历史页地址（2026-12-08 并进「我的修改」页）：替换成历史页签并带上要定位的版本，不通知；带 view=changes 的同样替换（分支改动页已下线）', () => {

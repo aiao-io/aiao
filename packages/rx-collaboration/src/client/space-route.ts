@@ -4,6 +4,7 @@
  * （历史页的位置与要定位的版本，ADMIN-US-258；审计页的筛选条件，ADMIN-US-259）要按新地址重绘，所以只换了查询也通知，查询随位置交出
  * （`search`）。片段不算。
  */
+import { siteHref } from './base-path.js';
 import type { CollaborationRoute, SpaceRouteState } from './mount.js';
 import { spaceRouteOf, type WorkbenchPageEntry } from './space-directory.js';
 
@@ -16,6 +17,9 @@ function partsOf(address: string): { readonly pathname: string; readonly search:
   return { pathname: beforeHash.slice(0, index), search: query ? `?${query}` : '' };
 }
 
+/** 浏览器现在是不是就在这个站内地址上：路径、查询与片段都相同，没编码的字符按浏览器写进地址栏的样子比。 */
+const isCurrentAddress = (path: string): boolean => new URL(siteHref(path), location.href).href === location.href;
+
 /** 一个工作台布局的路由桥。 */
 export class SpaceRouteBridge implements CollaborationRoute {
   #state: SpaceRouteState;
@@ -23,7 +27,7 @@ export class SpaceRouteBridge implements CollaborationRoute {
 
   /**
    * @param address - 挂载时的站内地址（可带查询与片段）
-   * @param go - 应用的路由导航（`replace` 为替换当前地址）
+   * @param go - 应用的路由导航（`replace` 为替换当前地址，不新增历史）
    * @param pages - 登记进工作台的自定义页面（ADMIN-US-242 AC#6）：它们的段不被替换成第一段
    */
   constructor(
@@ -42,7 +46,14 @@ export class SpaceRouteBridge implements CollaborationRoute {
     return () => void this.#listeners.delete(listener);
   };
 
-  readonly navigate = (path: string): void => this.go(path, false);
+  /**
+   * 导航到站内地址。浏览器已经在这个地址上时替换当前这一条历史，不新增：界面换了页签、应用的路由到了新地址却还没调用 {@link follow}
+   * 时，界面再重绘一次就会又请求一次同一个地址，React Router 照样新增一条，用户要后退两次。仍然交给应用，不在这里跳过：还没完成的
+   * 另一次导航照常被这一次取代。
+   *
+   * @param path - 以 `/` 开头的路由路径，可带查询与片段
+   */
+  readonly navigate = (path: string): void => this.go(path, isCurrentAddress(path));
 
   /**
    * 路由的地址变了：段不在路由清单里时替换成第一段，否则更新位置并通知协作界面。分区与选中的变更请求都没变、只换了查询时也通知

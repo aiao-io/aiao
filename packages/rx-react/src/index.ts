@@ -6,8 +6,7 @@
  * @module @aiao/rx-react
  */
 
-/** 实体、图和查询的响应式 Hooks。 */
-export type { GraphPath, GraphQueryResult, NeighborResult } from '@aiao/rx-plugin-graph';
+/** 实体和查询的响应式 Hooks。 */
 export * from './hooks.js';
 
 /** 查询 Hooks 的公共选项。 */
