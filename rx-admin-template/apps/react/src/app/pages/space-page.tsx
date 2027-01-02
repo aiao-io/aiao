@@ -70,8 +70,8 @@ export default function SpacePage() {
   );
   useEffect(() => bridge.follow(location.pathname + location.search), [bridge, location.pathname, location.search]);
   useEffect(
-    () => bindWorkbenchRecordSource(workbench, ENTITY_VISIBILITY, workbenchShell, path => void navigate(path)),
-    [navigate, workbench]
+    () => bindWorkbenchRecordSource(workbench, ENTITY_VISIBILITY, workbenchShell, bridge.navigate),
+    [bridge, workbench]
   );
   // 离开工作台之前（例如后退）与工作台里换页：编辑界面还有未保存的输入就拦下，留在原地（ADMIN-US-237 AC#8）
   const blocker = useBlocker(

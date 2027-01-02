@@ -1,3 +1,4 @@
+import { createBrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loginUrl, requireLogin, returnTo } from './auth-gate';
 
@@ -67,6 +68,35 @@ describe('邀请片段不进查询参数（ADMIN-US-245）', () => {
     const location = (result as { reason: Response }).reason.headers.get('Location')!;
     expect(location).toBe(`/login?redirect=${encodeURIComponent('/dashboard?tab=1')}${fragment}`);
     expect(location.split('#')[0]).not.toContain('secret-token');
+  });
+
+  it('没有登录就打开邀请链接：登录页换掉这一条历史，带令牌的原地址不留在后退里；在应用里去别的页面时才新增', async () => {
+    mocks.session.user = null;
+    window.history.replaceState(null, '', `/dashboard?tab=1${fragment}`);
+    const entries = window.history.length;
+    const router = createBrowserRouter([
+      { path: '/login', element: null },
+      { loader: requireLogin, children: [{ path: '*', element: null }] }
+    ]);
+    try {
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+      expect(window.location.hash).toBe(fragment);
+      expect(window.history.length).toBe(entries);
+      // 登录失效之后在应用里点别的页面：原来的页面留在历史里
+      await router.navigate('/pulls');
+      expect(window.location.search).toBe('?redirect=%2Fpulls');
+      expect(window.history.length).toBe(entries + 1);
+      // 路径相同、只差查询也是去别的地址
+      mocks.session.user = { id: 'alice' };
+      await router.navigate('/pulls');
+      mocks.session.user = null;
+      const before = window.history.length;
+      await router.navigate('/pulls?state=closed');
+      expect(window.location.pathname).toBe('/login');
+      expect(window.history.length).toBe(before + 1);
+    } finally {
+      router.dispose();
+    }
   });
 
   it('登录成功之后把登录页地址里的片段接回目标地址；目标自己带片段（旧形态）时保持原样', () => {

@@ -4,7 +4,7 @@
  * （历史页的位置与要定位的版本，ADMIN-US-258；审计页的筛选条件，ADMIN-US-259）要按新地址重绘，所以只换了查询也通知，查询随位置交出
  * （`search`）。片段不算。
  */
-import { siteHref } from './base-path.js';
+import { isCurrentAddress } from './base-path.js';
 import type { CollaborationRoute, SpaceRouteState } from './mount.js';
 import { spaceRouteOf, type WorkbenchPageEntry } from './space-directory.js';
 
@@ -16,9 +16,6 @@ function partsOf(address: string): { readonly pathname: string; readonly search:
   const query = beforeHash.slice(index + 1);
   return { pathname: beforeHash.slice(0, index), search: query ? `?${query}` : '' };
 }
-
-/** 浏览器现在是不是就在这个站内地址上：路径、查询与片段都相同，没编码的字符按浏览器写进地址栏的样子比。 */
-const isCurrentAddress = (path: string): boolean => new URL(siteHref(path), location.href).href === location.href;
 
 /** 一个工作台布局的路由桥。 */
 export class SpaceRouteBridge implements CollaborationRoute {
@@ -54,6 +51,13 @@ export class SpaceRouteBridge implements CollaborationRoute {
    * @param path - 以 `/` 开头的路由路径，可带查询与片段
    */
   readonly navigate = (path: string): void => this.go(path, isCurrentAddress(path));
+
+  /**
+   * 替换导航：用站内地址换掉当前这一条历史，不新增。离开邀请（ADMIN-US-245）用它：旧地址带着令牌，不能留在历史里。
+   *
+   * @param path - 以 `/` 开头的路由路径，可带查询与片段
+   */
+  readonly replace = (path: string): void => this.go(path, true);
 
   /**
    * 路由的地址变了：段不在路由清单里时替换成第一段，否则更新位置并通知协作界面。分区与选中的变更请求都没变、只换了查询时也通知

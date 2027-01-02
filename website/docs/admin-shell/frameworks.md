@@ -32,7 +32,8 @@ import { Outlet, useLocation, useNavigation } from 'react-router-dom';
 
 const shell = createAdminShell<ReactNode>({
   brand: { title: '工作台' },
-  navigate: url => void router.navigate(url)
+  // React Router 去当前这个地址也会多记一条历史：再点一次当前的菜单项、页签时改成替换
+  navigate: url => void router.navigate(url, { replace: new URL(url, location.href).href === location.href })
 });
 shell.attach(); // 首次渲染之前绑定浏览器：主题、布局变量第一帧就位
 

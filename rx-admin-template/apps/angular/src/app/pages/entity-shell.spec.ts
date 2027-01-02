@@ -47,7 +47,7 @@ describe('实体壳页的重定向（ADMIN-US-238；ADMIN-US-237 站点根）', 
     expect(TestBed.inject(Router).url).toBe('/entities/assets/Asset');
   });
 
-  it('壳页沿用同一个实例时（从实体列表回到 /entities，如接受邀请后回到站点根）照样去第一个实体，保留查询与片段', async () => {
+  it('壳页沿用同一个实例时（从实体列表回到 /entities）照样去第一个实体，保留查询与片段', async () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/entities/assets/Location');
     await harness.fixture.whenStable();

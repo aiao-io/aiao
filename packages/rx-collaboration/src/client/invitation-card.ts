@@ -37,11 +37,11 @@ export interface InvitationCardActions {
   readonly decline: (ticket: InvitationTicket) => Promise<void>;
   /** 重读成员投影核对加入是否已生效（结果不确定时）：已是有效成员即进入工作台并返回 true。 */
   readonly joined: (ticket: InvitationTicket) => Promise<boolean>;
-  /** 进入工作台（已是成员时，只导航、不发加入命令）。 */
+  /** 离开卡片并进入工作台（已是成员时，只导航、不发加入命令）：去掉地址里的邀请片段也由它做，不先调用 `leave`。 */
   readonly enter: () => void;
   /** 换用其他账号：退出当前账号，回到带着邀请片段的登录页。 */
   readonly switchAccount: () => Promise<void>;
-  /** 离开卡片（加入、拒绝或关闭之后）：去掉地址里的邀请片段。 */
+  /** 离开卡片、留在原来的页面（拒绝或关闭之后）：去掉地址里的邀请片段。 */
   readonly leave: () => void;
   /** 当前是否联网。 */
   readonly online: () => boolean;
@@ -324,7 +324,6 @@ export function mountInvitationCard(actions: InvitationCardActions): InvitationC
     const enter = button(
       '进入工作台',
       () => {
-        actions.leave();
         dismiss();
         actions.enter();
       },
@@ -447,7 +446,12 @@ export function showInvitationInAddress(link: string): void {
   history.replaceState(history.state, '', `${location.pathname}${location.search}${fragment}`);
 }
 
-/** 去掉当前地址里的邀请片段（加入、拒绝或关闭卡片之后）：令牌不再留在地址栏与历史记录里。 */
+/**
+ * 去掉浏览器当前地址里的邀请片段（加入、拒绝或关闭卡片之后）。
+ *
+ * @remarks
+ * 只改了浏览器的地址：路由器自己也记着地址，之后必须再经它做一次替换导航，否则 vue-router 下一次新增历史时会把带令牌的旧地址写回去。
+ */
 export function leaveInvitationInAddress(): void {
   if (!carriesInvitation(location.href)) return;
   history.replaceState(history.state, '', `${location.pathname}${location.search}`);

@@ -53,6 +53,18 @@ describe('地址与协作界面之间的桥（ADMIN-US-237）', () => {
     expect(go).toHaveBeenCalledTimes(6);
   });
 
+  it('替换导航：不管浏览器在哪个地址，都替换当前这一条历史', () => {
+    const go = vi.fn();
+    const bridge = new SpaceRouteBridge('/pulls', go);
+    browser.href = 'https://app.test/pulls';
+    bridge.replace('/dashboard');
+    bridge.replace('/pulls');
+    expect(go.mock.calls).toEqual([
+      ['/dashboard', true],
+      ['/pulls', true]
+    ]);
+  });
+
   it('应用部署在子路径下、地址里有还没编码的字符：照样认得出是同一个地址', () => {
     setBasePath('/admin/');
     const go = vi.fn();

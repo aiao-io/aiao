@@ -32,7 +32,8 @@ import { Outlet, useLocation, useNavigation } from 'react-router-dom';
 
 const shell = createAdminShell<ReactNode>({
   brand: { title: 'Workbench' },
-  navigate: url => void router.navigate(url)
+  // React Router adds a history entry even when you go to the current address, so replace it when the current item is clicked again
+  navigate: url => void router.navigate(url, { replace: new URL(url, location.href).href === location.href })
 });
 shell.attach(); // Bind to the browser before first render: theme and layout variables are in place on the first frame
 

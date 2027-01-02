@@ -813,6 +813,31 @@ test.describe('后台外壳：页签栏', () => {
     await expect(tabs).toHaveText(['搜索']);
   });
 
+  test('再点当前这一页的菜单项、页签，在概览上点品牌：都不新增历史，后退一次就离开这一页', async ({
+    page,
+    workbench
+  }) => {
+    await openApp(page, workbench, '/search');
+    const current = page.getByTestId('admin-menu').getByRole('link', { name: '概览' });
+    await current.click();
+    await page.waitForURL('**/dashboard');
+    const tab = page.getByTestId('admin-tab').nth(1).getByRole('link');
+    await expect(tab).toHaveAttribute('aria-current', 'page');
+    const entries = await page.evaluate(() => history.length);
+    for (const link of [current, tab, page.getByRole('link', { name: '工作台', exact: true })]) {
+      await link.click();
+      await expect(page).toHaveURL(/\/dashboard$/);
+    }
+    // 去别的页面：前面几次导航都已落定，历史只多这一条
+    await page.getByTestId('admin-menu').getByRole('link', { name: '资产分类' }).click();
+    await page.waitForURL('**/entities/assets/AssetCategory');
+    expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+    await page.goBack();
+    await page.waitForURL('**/dashboard');
+    await page.goBack();
+    await page.waitForURL('**/search');
+  });
+
   test('同一会话刷新后页签保留', async ({ page, workbench }) => {
     await openApp(page, workbench, '/search');
     await page.getByTestId('admin-menu').getByRole('link', { name: '概览' }).click();
