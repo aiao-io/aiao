@@ -1,18 +1,29 @@
 /**
  * 把产品根提到仓库根（拆分计划 T31）：去掉路径里的产品目录名，爬到仓库根的相对路径少爬一层，几处按目录名写的代码逐个改。
  *
- * 指向平台源码的引用这一步不碰，由 `detach.mjs`（T32）去掉。文档里的链接由 `links.mjs`（T33）改；部署证据是当时的记录，不改。
+ * 指向平台源码的引用这一步不碰，由 `detach.mjs`（T32）去掉。文档由 `documents.mjs` 与 `links.mjs`（T33）改；部署证据是当时的记录，不改。
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { applyRules, editJson, replaceEach } from './rules.mjs';
 
 /** 产品目录名，相对现在的仓库根。 */
 export const product = 'rx-admin-template';
-/** 只在本仓库有用、不带走的检查与脚本。 */
-export const leftBehind = /^scripts\/(?:standalone|boundary)\/|^scripts\/check-boundary\b/;
+/**
+ * 搬走之后才成立的文件，内容放在 `added/` 的同一位置，多一个 `.txt` 后缀：它在这里加载不了、链接也不通，不能让按后缀找文件的检查找到。
+ *
+ * @param {string} file
+ */
+export const addedText = file => readFileSync(path.join(import.meta.dirname, 'added', `${file}.txt`), 'utf8');
+const added = ['deploy/scripts/git-state.spec.mjs'];
+/** 只在本仓库有用、不带走的脚本与清单。 */
+export const leftBehind = /^scripts\/(?:standalone\/|boundary\/[\w-]+\.json$)/;
+/** 越界检查与改写脚本写着改之前与改之后的路径，不当成路径改。 */
+const checks = /^scripts\/(?:standalone|boundary)\/|^scripts\/check-boundary\b/;
 /** 文字记录：需求、文档、部署证据，与商城旧版安装文件的来源（它写着文件在旧提交里的路径）。 */
 const documents = /^requirements\/|^deploy\/evidence\/|^packages\/shop-server\/tests\/fixtures\/shop-releases\/|\.md$/;
-/** 要改的文件：不是文档，也不是留下的检查。 */
-const sources = { test: file => !documents.test(file) && !leftBehind.test(file), toString: () => '模板的源码与配置' };
+/** 要改的文件：不是文档，也不是检查自己。 */
+const sources = { test: file => !documents.test(file) && !checks.test(file), toString: () => '模板的源码与配置' };
 /** 从仓库根带走的，与各处的构建产物：相对路径指向它们时少爬一层。 */
 const besideProduct = /^(?:node_modules|dist|coverage|tools|tsconfig\.base\.json|eslint\.config\.mjs)(?:\/|$)/;
 
@@ -44,8 +55,18 @@ export function climbLess(text, file) {
   );
 }
 
-/** 产品根的项目提上去之后，仓库根的工作流与说明也算它自己的文件：不排除的话，只改工作流就会选中全部应用。 */
-const repositoryFiles = ['.github/**/*', '*.md', 'vendor/README.md', 'LICENSE', 'scripts/ci/**/*'];
+/** 产品根的项目提上去之后，仓库根的工作流、说明与只管格式的配置也算它自己的文件：不排除的话，只改工作流就会选中全部应用。 */
+const repositoryFiles = [
+  '.github/**/*',
+  '*.md',
+  'vendor/README.md',
+  'LICENSE',
+  'scripts/ci/**/*',
+  '.prettierrc',
+  '.prettierignore',
+  '.editorconfig',
+  '.gitattributes'
+];
 
 const hoistProductProject = project => ({
   ...project,
@@ -83,17 +104,15 @@ const rules = [
     files: /(?:^|\/)project\.json$/,
     edit: text => text.replaceAll(`"cwd": "${product}"`, '"cwd": "."')
   },
-  { reason: '仓库根的工作流与说明不触发应用的检查', files: ['project.json'], edit: editJson(hoistProductProject) },
   {
-    reason: '产品根就是仓库根，协作包装在 node_modules 里',
+    reason: '仓库根的工作流、说明与格式配置不触发应用的检查',
+    files: ['project.json'],
+    edit: editJson(hoistProductProject)
+  },
+  {
+    reason: '产品根就是仓库根',
     files: ['deploy/scripts/lib/paths.mjs'],
-    edit: replaceEach([
-      [`path.join(workspaceRoot, '${product}')`, 'workspaceRoot'],
-      [
-        "path.join(workspaceRoot, 'packages', 'rx-collaboration')",
-        "path.join(workspaceRoot, 'node_modules', '@aiao', 'rx-collaboration')"
-      ]
-    ])
+    edit: replaceEach([[`path.join(workspaceRoot, '${product}')`, 'workspaceRoot']])
   },
   {
     reason: '按目录名查 git 状态，提上去之后什么都查不到也不报错',
@@ -107,4 +126,8 @@ const rules = [
  * @param {import('./rules.mjs').Files} files 产品目录里的文件，路径相对产品根；从仓库根带走的一起给
  * @returns {import('./rules.mjs').Files}
  */
-export const hoist = files => applyRules(files, rules);
+export function hoist(files) {
+  const hoisted = applyRules(files, rules);
+  for (const file of added) hoisted.set(file, addedText(file));
+  return hoisted;
+}

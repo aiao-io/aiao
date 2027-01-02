@@ -147,6 +147,13 @@ export function linksIn(text) {
     .sort((left, right) => left.index - right.index);
 }
 
+/**
+ * 链接指向网址或者页内标题，不是文件路径。
+ *
+ * @param {string} link 没有解码的地址
+ */
+export const isAddress = link => /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(link);
+
 /** 平台的仓库，模板搬走之前也在里面。 */
 export const aiaoRepository = 'https://github.com/aiao-io/aiao';
 const aiaoAddress = new RegExp(`^${aiaoRepository}/(blob|tree)/([^/#]+)/([^#]+)`);

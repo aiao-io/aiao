@@ -1,11 +1,13 @@
-/** Nx 目标的对账。给 `nx run-many` 一个不存在的目标名，它不报错，只是不跑，所以跑了哪些要另外核对。 */
+/** Nx 目标的对账。点名一个不存在的目标，Nx 多半不报错，只是不跑，所以跑了哪些、前置在不在都要另外核对。 */
 import { runsLeftBehind } from './detach.mjs';
 
-/** @typedef {Record<string, Record<string, { options?: { command?: string } }>>} Projects 项目 → 目标 → 配置 */
+/** @typedef {string | { target: string, projects?: string | string[], dependencies?: boolean }} Dependency 一条 `dependsOn` */
+/** @typedef {Record<string, { options?: { command?: string }, dependsOn?: Dependency[] }>} Targets 目标 → 配置 */
+/** @typedef {Record<string, { targets: Targets, implicitDependencies?: string[] }>} Projects 项目 → Nx 项目图里的配置 */
 
 const targetsOf = projects =>
-  Object.entries(projects).flatMap(([project, targets]) =>
-    Object.entries(targets).map(([name, target]) => ({ id: `${project}:${name}`, name, target }))
+  Object.entries(projects).flatMap(([project, { targets }]) =>
+    Object.entries(targets).map(([name, target]) => ({ id: `${project}:${name}`, project, name, target }))
   );
 
 /**
@@ -45,4 +47,44 @@ export function coverageProblems(projects, ran, { targets, excluded }) {
     ...idle.filter(target => !isRegistered(target)).map(({ id }) => `${id} 没有跑，也没有在 pending.json 里写明为什么`),
     ...stale.map(name => `pending.json：没有 ${name} 这个目标，或者它已经在跑`)
   ];
+}
+
+/**
+ * 一条 `dependsOn` 点名的任务：写出来的名字与它指的 `项目:目标`。`^目标` 按依赖关系找，没有点名。
+ *
+ * 目标名里可以有冒号，所以和 Nx 一样，开头一段确有这个项目时才当成 `项目:目标`。
+ */
+function namedTasks(dependency, own, projects) {
+  if (typeof dependency === 'string') {
+    if (dependency.startsWith('^')) return [];
+    const isTask = Object.hasOwn(projects, dependency.split(':')[0]);
+    return [{ written: dependency, id: isTask ? dependency : `${own}:${dependency}` }];
+  }
+  const { target, projects: named, dependencies } = dependency;
+  if (dependencies) return [];
+  if (named === undefined) return [{ written: target, id: `${own}:${target}` }];
+  return [named].flat().map(project => ({ written: `${project}:${target}`, id: `${project}:${target}` }));
+}
+
+/**
+ * 点了名、却不在副本里的前置任务与项目。点名几个项目的，只要还剩一个，Nx 就不说话；自己的目标没有了，它也不说。
+ *
+ * @param {Projects} projects 副本的全部项目
+ * @returns {string[]}
+ */
+export function danglingDependencies(projects) {
+  const all = targetsOf(projects);
+  const ids = new Set(all.map(({ id }) => id));
+  const tasks = all.flatMap(({ id, project, target }) =>
+    (target.dependsOn ?? [])
+      .flatMap(dependency => namedTasks(dependency, project, projects))
+      .filter(named => !ids.has(named.id))
+      .map(({ written }) => `${id} 的 dependsOn 点名了 ${written}，副本里没有`)
+  );
+  const implicit = Object.entries(projects).flatMap(([project, { implicitDependencies = [] }]) =>
+    implicitDependencies
+      .filter(name => !Object.hasOwn(projects, name))
+      .map(name => `${project} 的 implicitDependencies 点名了 ${name}，副本里没有`)
+  );
+  return [...tasks, ...implicit];
 }

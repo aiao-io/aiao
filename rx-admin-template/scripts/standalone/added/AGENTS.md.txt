@@ -1,0 +1,69 @@
+# rx-admin-template 开发规则
+
+本仓库是 AiaoRX 的后台管理模板：一个产品、一个 Nx workspace，产品根就是仓库根。由以下 Nx 项目组成：
+
+- `rx-admin-template`：产品根，需求门禁、密钥扫描、本地开发环境与部署脚本
+- `rx-admin-template-react`、`rx-admin-template-angular`、`rx-admin-template-vue`：管理端的三个应用，源码在 `apps/{react,angular,vue}/`
+- `rx-admin-template-storefront`：用户端（ADMIN-US-283、ADMIN-US-285、ADMIN-US-286），在 `apps/storefront/`，Angular 一个页面：访客看公开商品，登录的普通用户有购物车与订单；数据自动进出本机，没有推送、拉取入口。它不是管理端的第四个实现，三端对称不适用
+- `rx-admin-template-orders`、`rx-admin-template-shop-server`：订单与商城的业务包，在 `packages/`
+- `rx-admin-template-fullstack-e2e`：全栈用例，在 `apps/fullstack-e2e/`（见[浏览器用例](#浏览器用例)）
+
+AiaoRX 的包从 npm 安装，协作包 `@aiao/rx-collaboration` 是 `vendor/` 里的 tgz，它们的源码在 [aiao 仓库](https://github.com/aiao-io/aiao)。
+
+## 规则
+
+| 内容     | 要求                                                                                         | 禁止                             |
+| -------- | -------------------------------------------------------------------------------------------- | -------------------------------- |
+| 质量     | TypeScript strict，ESLint 零警告，新包与新导出补齐 TSDoc                                     | `any`，忽略警告                  |
+| 测试先行 | 先写会失败的用例，看到它失败，再写实现，最后重构；覆盖率 80% 以上，核心代码 90% 以上         | 跳过用例，先改实现再补用例       |
+| 三端对称 | 管理端的 React、Angular、Vue 同一功能、同一行为，用例共用一份；缺一端就是没有做完            | 只做一端                         |
+| 代码     | 嵌套不超过 3 层，一个函数只做一件事                                                          | 加 fallback 掩盖问题             |
+| 依赖     | 应用可以依赖 `packages/` 里的业务包与 AiaoRX 的公开入口                                      | 导入另一个应用的 `src/*`         |
+| 密钥     | 服务端密钥只来自部署环境，授权由服务端判定                                                   | 前端带服务端密钥，靠隐藏入口授权 |
+| 引用     | 代码与文档里的相对路径都落在本仓库里；指向 aiao 仓库的链接写完整的 GitHub 地址，固定到提交号 | 指到旁边检出的另一个仓库         |
+
+注释用中文，只写为什么；API 名、类型名与标准 TSDoc 标签保留原文。用户看得见的行为与本机已有的数据不能因为重构而变。
+
+新增的业务包放在 `packages/`，设置 `private: true`；真有两处要用之前不提前抽包。产品根的 `package.json` 除了构建与测试的工具，只声明 `scripts/` 与 `deploy/` 直接引用的包。
+
+## 运行任务
+
+都在仓库根、经 Nx 运行，前面带 `pnpm`；不要直接调底层工具，也不要用全局安装的 Nx。参数不确定时先看 `pnpm nx <命令> --help`。
+
+```bash
+pnpm nx dev rx-admin-template                                     # 整套本地开发环境，要 Docker
+pnpm nx test rx-admin-template-orders --watch                     # 边改边跑一个项目的单测
+pnpm nx run-many -t lint typecheck test build                     # 全部项目不要 Docker 的检查
+pnpm nx run-many -t test-integration --parallel=1                 # 真 PostgreSQL 上的集成用例，要 Docker
+pnpm nx run rx-admin-template-fullstack-e2e:e2e                   # 全部浏览器用例，要 Docker 与 Chromium
+```
+
+## 浏览器用例
+
+用例都在 `apps/fullstack-e2e/e2e/`，跑在一次性的 Supabase 栈上（ADMIN-US-225）：按安装清单先装平台的日志同步 SQL，再装产品迁移（ADMIN-US-281）。项目隐式依赖各个应用，改动任一端都会被 affected 选中。
+
+- `e2e/app/`、`e2e/shell/`：管理端，同一份用例三端各跑一遍，执行的用例与结果必须一致
+- `e2e/storefront/`：用户端，Playwright 项目 `storefront`、`storefront-en`，不参与三端比对
+- `e2e/fullflow/`：管理端每一端配同一个用户端的全流程，Playwright 项目 `fullflow-react`、`fullflow-angular`、`fullflow-vue`，三端逐步比对；本机只跑一部分时设 `ADMIN_E2E_PARITY_FULLFLOW=optional`
+
+## 需求
+
+`requirements/` 是产品需求的唯一真相源，故事、Epic 与决策用 `ADMIN-*` 编号，写法见 [CONVENTIONS](requirements/CONVENTIONS.md)。认证、权限、数据契约、业务流程和三端一致性写在这里；AiaoRX 核心、适配器与插件的能力写在 aiao 仓库的 [requirements](../requirements/README.md)。三端独有的实现入口写进同一条故事的「实现文件」，不能各自复制故事、状态总览或路线图。
+
+```bash
+pnpm nx run rx-admin-template:requirements-check
+pnpm nx run rx-admin-template:requirements-test
+```
+
+三个应用与用户端有同名的目标，它们必须继续调用产品根的同一套脚本。
+
+## 跨仓库的改动
+
+只动本仓库的改动，实现、用例与需求放在同一个 PR 里评审、验证、合入。同时要改 AiaoRX 或协作包的，一个 PR 做不完，按下面的次序：
+
+1. 平台或协作包的改动先在 aiao 仓库合入，由那边的检查把关。
+2. 会影响模板的，由改动的发起人在本仓库开一条适配分支，用 aiao 那个提交打出来的包验证。
+3. aiao 出候选版时，适配分支改成升级 PR，装候选版，与其他使用方一起验证；有一个没通过就不发版。
+4. 正式版发布之后，在同一个 PR 里把候选版换成正式版，再合入。`main` 上不装没有发布的包。
+
+`@aiao/*` 都写确切的版本，一起升级，不单独升其中一个。更换协作包的步骤见 [vendor/README.md](vendor/README.md)。平台的回归怎么安排见[拆分计划](requirements/plans/standalone-repository-tasks.md#跨仓库的改动怎么走)。

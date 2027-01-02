@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { leavingReferences } from './check-boundary.mjs';
+
+const root = path.resolve(import.meta.dirname, '..');
+/** 一个文件里离开仓库的引用，写成「行号 指向哪里」。 */
+const found = (file, text) => leavingReferences(new Map([[file, text]])).map(({ line, target }) => `${line} ${target}`);
+
+describe('代码与配置', () => {
+  it('写出来、拼出来的路径与 Nx 的输入，离开仓库的都报出来，说明写成相对仓库根的', () => {
+    const source = `import '../../../aiao/packages/rx/src/index.ts';
+import path from 'node:path';
+const root = path.resolve(import.meta.dirname, '../..');
+const sql = path.join(root, '..', 'aiao', 'docker');
+read(new URL('../../../outside.json', import.meta.url), path.join(sql, 'a.sql'));`;
+    assert.deepEqual(found('apps/react/a.mjs', source), [
+      '1 ../aiao/packages/rx/src/index.ts',
+      '4 ../aiao/docker',
+      '5 ../outside.json',
+      '5 ../aiao/docker/a.sql'
+    ]);
+    assert.deepEqual(found('apps/react/project.json', '{ "inputs": ["{workspaceRoot}/../aiao/**/*"] }'), [
+      '1 ../aiao/**/*'
+    ]);
+    assert.deepEqual(found('deploy/local/a.yml', 'volumes:\n  - ../../../aiao/docker:/sql\n'), ['2 ../aiao/docker']);
+  });
+
+  it('落在仓库里的路径、注释与装好的包都不算', () => {
+    const source = `// 见 '../../../aiao/docker'
+import '../../eslint.config.mjs';
+import '@aiao/rx-collaboration/server';
+read(new URL('../../node_modules/@aiao/rx-collaboration/README.md', import.meta.url));`;
+    assert.deepEqual(found('apps/react/a.mjs', source), []);
+  });
+
+  it('当时的记录、本检查的反例与 pnpm 的配置不看', () => {
+    const outside = '{ "a": "../../../../../aiao/a" }';
+    for (const file of [
+      'requirements/plans/evidence/a.json',
+      'deploy/evidence/2026/a.json',
+      'scripts/check-boundary.spec.mjs',
+      'pnpm-workspace.yaml'
+    ])
+      assert.deepEqual(found(file, outside), [], file);
+  });
+});
+
+describe('Markdown 链接', () => {
+  it('离开仓库的都报出来，目标存不存在、写在需求文档里还是别处都一样', () => {
+    assert.deepEqual(found('README.md', '# 说明\n\n见[规则](../AGENTS.md#规则)与[数据](../../outside.md)。\n'), [
+      '3 ../AGENTS.md#规则',
+      '3 ../../outside.md'
+    ]);
+    assert.deepEqual(found('requirements/stories/platform/a.md', '[a](../../../../aiao/README.md)'), [
+      '1 ../aiao/README.md'
+    ]);
+  });
+
+  it('仓库里的文件、网址、页内标题与代码样例不算', () => {
+    const text = '[a](../README.md) [b](https://github.com/aiao-io/aiao) [c](#标题) `[d](../../x.md)`\n';
+    assert.deepEqual(found('deploy/README.md', text), []);
+  });
+});
+
+describe('接线', () => {
+  it('现在的仓库没有离开自己的引用', () => {
+    const script = path.join(root, 'scripts/check-boundary.mjs');
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /✅/);
+  });
+
+  it('产品根的 test 带上检查与它的用例，不用缓存的结果', () => {
+    const { targets } = JSON.parse(readFileSync(path.join(root, 'project.json'), 'utf8'));
+    assert.equal(targets['boundary-check'].options.command, 'node scripts/check-boundary.mjs');
+    assert.equal(targets['boundary-test'].options.command, 'node --test scripts/check-boundary.spec.mjs');
+    for (const name of ['boundary-check', 'boundary-test']) {
+      assert.equal(targets[name].cache, false, name);
+      assert.ok(targets.test.dependsOn.includes(name), name);
+    }
+  });
+});

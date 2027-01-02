@@ -2,15 +2,12 @@
  * 断开平台源码（拆分计划 T32）：平台包与协作包改为按包安装，去掉指向它们源码的 `tsconfig` 引用、Nx 依赖与输入、`@aiao/source`
  * 条件和测试别名。在 `hoist.mjs` 之后做，路径已经相对新的仓库根。
  */
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { leftBehind } from './hoist.mjs';
+import { addedText, leftBehind } from './hoist.mjs';
 import { applyRules, editJson, replaceEach } from './rules.mjs';
 
 /** 打开它，同一个平台包会主入口取构建产物、子入口取源码，装出两份。 */
 export const sourceCondition = '@aiao/source';
-/** 新仓库里才成立的文件，内容在 `added/` 的同一位置，多一个 `.txt` 后缀：它在这里加载不了，不能让按后缀找脚本的检查找到。 */
-const added = ['deploy/scripts/git-state.spec.mjs'];
 const collaborationReadme = 'packages/rx-collaboration/README.md';
 
 /** 内容都去掉了的数组，整项不留。`dependsOn` 除外：空的是「没有前置任务」，不写会落回 `targetDefaults` 的 `^build`。 */
@@ -117,9 +114,22 @@ const detachDashboard = replaceEach([
   [collaborationReadme, 'node_modules/@aiao/rx-collaboration/README.md']
 ]);
 
+const boundaryDescription =
+  'ADMIN-US-005: no path in code, configuration or a Markdown link may leave this repository, whether or not the target happens to exist next to the checkout';
+
 /** @returns {import('./rules.mjs').Rule[]} */
 const rulesFor = ({ outside, packages }) => [
-  { reason: '只在本仓库有用的检查、清单与改写脚本', files: leftBehind, edit: () => undefined },
+  { reason: '只在本仓库有用的清单与改写脚本', files: leftBehind, edit: () => undefined },
+  {
+    reason: '越界检查只留「不许离开仓库」，没有清单可以对账',
+    files: ['scripts/check-boundary.mjs', 'scripts/check-boundary.spec.mjs'],
+    edit: (_, file) => addedText(file)
+  },
+  {
+    reason: '越界检查的说明',
+    files: ['project.json'],
+    edit: replaceEach([[/(?<="description": ")ADMIN-US-005: references from the template[^"]*/, boundaryDescription]])
+  },
   {
     reason: '协作包不在这里构建，没有「先构建它」可核对',
     files: ['deploy/scripts/build-prerequisites.spec.mjs'],
@@ -134,6 +144,11 @@ const rulesFor = ({ outside, packages }) => [
     reason: '平台包没有工程可以引用',
     files: /(?:^|\/)tsconfig[^/]*\.json$/,
     edit: editJson(detachTsconfig)
+  },
+  {
+    reason: '协作包装在 node_modules 里',
+    files: ['deploy/scripts/lib/paths.mjs'],
+    edit: replaceEach([["'packages', 'rx-collaboration'", "'node_modules', '@aiao', 'rx-collaboration'"]])
   },
   {
     reason: 'wasm 从安装好的依赖里取',
@@ -187,9 +202,4 @@ const rulesFor = ({ outside, packages }) => [
  * @param {Map<string, { version: string, spec: string }>} platform.packages 平台包：包名 → 版本与安装来源
  * @returns {import('./rules.mjs').Files}
  */
-export function detach(files, platform) {
-  const detached = applyRules(files, rulesFor(platform));
-  for (const file of added)
-    detached.set(file, readFileSync(path.join(import.meta.dirname, 'added', `${file}.txt`), 'utf8'));
-  return detached;
-}
+export const detach = (files, platform) => applyRules(files, rulesFor(platform));

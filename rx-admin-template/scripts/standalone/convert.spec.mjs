@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { convert } from './convert.mjs';
-import { allowlist, commit, entries, outside, packages, product, typeOf } from './fixture.testing.mjs';
+import { convertSteps } from './convert.mjs';
+import {
+  allowlist,
+  commit,
+  entries,
+  finished,
+  outside,
+  packages,
+  product,
+  typeOf,
+  vendored
+} from './fixture.testing.mjs';
 import { switchProblems, treeProblems } from './problems.mjs';
 
 /** 仓库根的配置，只留改写用得到的几项。 */
@@ -48,9 +58,11 @@ const carried = ['.nxignore', '.prettierrc', 'patches/typescript@6.0.3.patch', '
   reason: '新仓库也要用'
 }));
 const source = { commit, typeOf };
-const options = { root: file => root[file], outside, packages, source, tools, carried };
+const options = { root: file => root[file], outside, packages, vendored, source, finished, tools, carried };
 const context = { outside, packages, source, entries, allowlist };
-const converted = () => convert(product(), options);
+/** 四步都做完的整棵树。 */
+const convert = (files, settings = options) => convertSteps(files, settings).at(-1).files;
+const converted = () => convert(product());
 const problems = (files, extra = {}) => treeProblems(files, { ...context, ...extra });
 
 describe('改写整棵树', () => {
@@ -89,11 +101,79 @@ describe('改写整棵树', () => {
   });
 
   it('产品里已经有同名的根文件时停下，不替人覆盖', () => {
-    assert.throws(() => convert(product().set('.prettierrc', '{}'), options), /\.prettierrc/);
+    assert.throws(() => convert(product().set('.prettierrc', '{}')), /\.prettierrc/);
   });
 
   it('要带的工具在仓库根没有登记版本时停下', () => {
     assert.throws(() => convert(product(), { ...options, tools: { 构建: ['gone'] } }), /gone/);
+  });
+});
+
+describe('分步改写，一步一个提交', () => {
+  const steps = convertSteps(product(), options);
+  const [imported, hoisted, detached, documented] = steps.map(({ files }) => files);
+
+  it('一共四步，提交标题合新仓库的约定：它的 PR 标题检查连 PR 里每个提交一起查', () => {
+    assert.equal(steps.length, 4);
+    for (const { message } of steps) assert.match(message, /^chore\(rx-admin-template\): \S.*(?:\n\n|$)/);
+  });
+
+  it('第一步原样导入：产品目录的文件逐个相同，旁边是精简过、还按原来的布局写的根配置，说明里写着来源提交', () => {
+    const inProduct = [...imported].filter(([file]) => file.startsWith('rx-admin-template/'));
+    assert.deepEqual(
+      new Map(inProduct.map(([file, text]) => [file.slice('rx-admin-template/'.length), text])),
+      product()
+    );
+    assert.deepEqual([...imported.keys()].filter(file => !file.startsWith('rx-admin-template/')).sort(), [
+      '.nxignore',
+      '.prettierrc',
+      'nx.json',
+      'package.json',
+      'patches/typescript@6.0.3.patch',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'tsconfig.base.json',
+      'tsconfig.json'
+    ]);
+    assert.equal(imported.get('.nxignore'), root['.nxignore']);
+    assert.deepEqual(JSON.parse(imported.get('tsconfig.json')).references, [
+      { path: './rx-admin-template/apps/react' }
+    ]);
+    assert.match(
+      imported.get('pnpm-workspace.yaml'),
+      /^packages:\n {2}- 'rx-admin-template\/apps\/\*'\n {2}- 'rx-admin-template\/packages\/\*'$/m
+    );
+    assert.ok(steps[0].message.includes(`https://github.com/aiao-io/aiao/tree/${commit}/rx-admin-template`));
+  });
+
+  it('第二步只提升：没有旧目录，补上 gitState() 的用例；平台源码、依赖与文档链接都还没动', () => {
+    assert.deepEqual(
+      [...hoisted.keys()].filter(file => file.startsWith('rx-admin-template/')),
+      []
+    );
+    assert.ok(hoisted.has('deploy/scripts/git-state.spec.mjs'));
+    assert.match(hoisted.get('pnpm-workspace.yaml'), /^ {2}- 'apps\/\*'$/m);
+    assert.doesNotMatch(hoisted.get('pnpm-workspace.yaml'), /@aiao\//);
+    assert.match(hoisted.get('package.json'), /"@aiao\/rx": "workspace:\*"/);
+    assert.match(hoisted.get('deploy/scripts/lib/paths.mjs'), /'packages', 'rx-collaboration'/);
+    assert.match(hoisted.get('apps/react/vite.config.mts'), /packages\/rx-admin\/src/);
+    assert.ok(hoisted.has('scripts/standalone/check.mjs'));
+    assert.equal(hoisted.get('README.md'), product().get('README.md'));
+  });
+
+  it('第三步断开平台源码，文档留给最后一步：换成新仓库的说法，再固定链接', () => {
+    for (const [name, { spec }] of packages)
+      assert.ok(detached.get('pnpm-workspace.yaml').includes(`  '${name}': ${spec}\n`), name);
+    assert.match(detached.get('deploy/scripts/lib/paths.mjs'), /'node_modules', '@aiao', 'rx-collaboration'/);
+    for (const [file, content] of vendored) {
+      assert.equal(detached.get(file), content, `${file} 与指到它的 override 在同一个提交里`);
+      assert.ok(!hoisted.has(file), file);
+    }
+    assert.ok(!detached.has('scripts/standalone/check.mjs'));
+    assert.equal(detached.get('README.md'), product().get('README.md'));
+    assert.match(documented.get('README.md'), /^# 新仓库$/m);
+    assert.ok(documented.get('README.md').includes(`/blob/${commit}/packages/rx-collaboration/README.md`));
+    assert.doesNotMatch(documented.get('deploy/README.md'), /-C rx-admin-template/);
   });
 });
 
@@ -150,6 +230,20 @@ describe('反例：每一种都要变红', () => {
     const found = problems(converted().set('AGENTS.md', '[规则](../AGENTS.md)'));
     assert.equal(found.length, 1);
     assert.match(found[0], /AGENTS\.md：.*离开仓库/);
+  });
+
+  it('现行文档里留着产品目录名的路径，或者 pnpm 的 -C 写法；历史记录不算', () => {
+    const cases = [
+      ['deploy/README.md', '$PWD/packages', '$PWD/rx-admin-template/packages', /README\.md：路径里还有原来的目录名/],
+      ['deploy/README.md', 'pnpm exec rx', 'pnpm -C rx-admin-template exec rx', /README\.md：.*-C rx-admin-template/],
+      ['AGENTS.md', '就是仓库根', '在 rx-admin-template/apps', /AGENTS\.md：路径里还有原来的目录名/]
+    ];
+    for (const [file, from, to, pattern] of cases) {
+      const found = problems(edited(file, from, to));
+      assert.equal(found.length, 1, `${file}：${found.join('；')}`);
+      assert.match(found[0], pattern);
+    }
+    assert.deepEqual(problems(converted().set('requirements/archive/a.md', 'rx-admin-template/apps\n')), []);
   });
 
   it('命令里打开 @aiao/source 条件，不带引号也算', () => {

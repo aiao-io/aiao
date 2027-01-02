@@ -1,4 +1,6 @@
 /** 一个最小的模板：每条改写规则都有得可改。路径相对产品根，内容照真实文件的写法。 */
+import { createHash } from 'node:crypto';
+
 const alias = `import { sourceAlias } from '../../../packages/rx-collaboration/scripts/source-alias.mjs';\n`;
 const references = (...paths) => paths.map(path => ({ path }));
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
@@ -40,8 +42,14 @@ export const packages = new Map([
   ['@aiao/rx-admin', { version: '0.0.33', spec: 'file:../platform/aiao-rx-admin-0.0.33.tgz' }],
   [
     '@aiao/rx-collaboration',
-    { version: '0.0.33-unreleased.h0', spec: 'file:../platform/aiao-rx-collaboration-0.0.33-unreleased.h0.tgz' }
+    { version: '0.0.33-unreleased.h0', spec: 'file:vendor/aiao-rx-collaboration-0.0.33-unreleased.h0.tgz' }
   ]
+]);
+
+/** 写进树里的协作包与它的登记。 */
+export const vendored = new Map([
+  ['vendor/aiao-rx-collaboration-0.0.33-unreleased.h0.tgz', Buffer.from([0x1f, 0x8b, 0])],
+  ['vendor/README.md', '# 以文件安装的包\n']
 ]);
 
 /** 协作包允许使用的入口。 */
@@ -53,10 +61,44 @@ export const allowlist = [
   { file: 'deploy/scripts/lib/stack.mjs', kind: 'packages/rx-collaboration/shop', count: 1, task: 'T14' }
 ];
 
+const readme = '# 模板\n\n见[协作包](../packages/rx-collaboration/README.md#安装)与[部署](deploy/README.md)。\n';
+const rules = '# 规则\n\n产品根在 rx-admin-template/。\n';
+const sha256 = text => createHash('sha256').update(text).digest('hex');
+
+/** 两份成品，照着这里的 README 与 AGENTS 写的。 */
+export const finished = new Map([
+  ['README.md', { text: readme.replace('模板', '新仓库'), sha256: sha256(readme) }],
+  ['AGENTS.md', { text: '# 规则\n\n产品根就是仓库根。\n', sha256: sha256(rules) }]
+]);
+
+const handbook = `# 部署
+
+回到[模板](../README.md)，源码见[目录](../../packages/rx)。先装平台的日志 SQL（仓库根 \`docker/sql\` 的 01），再装协作包的 \`packages/rx-collaboration/supabase/migrations/\`。
+
+协作包现在还和模板在同一个仓库里，先跑 \`pnpm nx run-many -t build build-edge -p rx-collaboration\`。
+
+平台 SQL 直接读仓库根 \`docker/sql\` 里的同一份文件，不复制；不装测试夹具。误授权之后先重跑 \`docker/sql/production/rx-change-grants.sql\`。
+
+\`\`\`bash
+export A="$PWD/rx-admin-template/packages/shop-server/shop"
+pnpm -C rx-admin-template exec rx-admin-collaboration
+pnpm nx dev rx-admin-template
+\`\`\`
+
+\`\`\`bash
+# 在仓库根。两条都先建平台包
+(cd packages/rx-collaboration && pnpm exec vitest run)
+(cd rx-admin-template/packages/shop-server && pnpm exec vitest run)
+\`\`\`
+
+第一条重写协作包自己的那一份，第二条重写商城的。只改了商城的迁移时跑第二条就行。
+`;
+
 export const product = () =>
   new Map(
     Object.entries({
-      'README.md': '# 模板\n\n见[协作包](../packages/rx-collaboration/README.md#安装)与[部署](deploy/README.md)。\n',
+      'README.md': readme,
+      'AGENTS.md': rules,
       'package.json': json({
         name: '@aiao/rx-admin-template',
         private: true,
@@ -66,9 +108,19 @@ export const product = () =>
       'project.json': json({
         $schema: '../node_modules/nx/schemas/project-schema.json',
         name: 'rx-admin-template',
-        namedInputs: { production: ['default', '!{projectRoot}/scripts/boundary/**/*'] },
+        namedInputs: {
+          production: [
+            'default',
+            '!{projectRoot}/scripts/boundary/**/*',
+            '!{projectRoot}/scripts/check-boundary*.mjs',
+            '!{projectRoot}/scripts/standalone/**/*'
+          ]
+        },
         targets: {
-          'boundary-check': { options: { cwd: 'rx-admin-template', command: 'node scripts/check-boundary.mjs' } },
+          'boundary-check': {
+            options: { cwd: 'rx-admin-template', command: 'node scripts/check-boundary.mjs' },
+            metadata: { description: 'ADMIN-US-005: references from the template, counted in scripts/boundary/a.json' }
+          },
           'boundary-test': { options: { command: 'node --test scripts/check-boundary.spec.mjs' } },
           'standalone-check': { options: { command: 'node scripts/standalone/check.mjs' } },
           'standalone-test': { options: { command: 'node --test scripts/standalone/*.spec.mjs' } },
@@ -198,7 +250,10 @@ export default defineConfig({
 `,
       'apps/react/scripts/profile-dashboard-activity.mjs':
         "const wasm = resolve(workspace, 'packages/rx-adapter-sqlite-wasm/node_modules/@subframe7536/a.wasm');\n",
-      'deploy/README.md': '# 部署\n\n回到[模板](../README.md)，源码见[目录](../../packages/rx)。\n',
+      'deploy/README.md': handbook,
+      'apps/storefront/README.md': '# 用户端\n\n见 `rx-admin-template/scripts/framework-parity.mjs`。\n',
+      'requirements/CONVENTIONS.md': '# 约定\n\n`rx-admin-template/requirements/` 是唯一真相源。\n',
+      'requirements/plans/custom-pages-navigation.md': '# 页面\n\n三端在 `rx-admin-template/apps/vue`。\n',
       'deploy/evidence/2026/run.json': '{ "command": "node rx-admin-template/deploy/scripts/a.mjs" }\n',
       'packages/shop-server/tests/fixtures/shop-releases/releases.json':
         '{ "moved": ["rx-admin-template/supabase/migrations/1_a.sql"] }\n',
@@ -248,6 +303,7 @@ export const shop = path.join(shopRoot);
       'requirements/decisions.md':
         '# 决策\n\n- [约定](../../requirements/README.md)、[检查](../scripts/check-boundary.mjs)、`[样例](../../x.md)`\n',
       'scripts/boundary/at-switch.json': '[]\n',
+      'scripts/boundary/references.mjs': "// 认得 '../../node_modules/a' 与 rx-admin-template/b\n",
       'scripts/check-boundary.mjs': "import '../../packages/rx-collaboration/scripts/package-manifest.mjs';\n",
       'scripts/check-boundary.spec.mjs': "const outside = '../../docker/a';\n",
       'scripts/check-secrets.spec.mjs': `for (const root of ['rx-admin-template/apps', 'rx-admin-template/packages']) check(root);
@@ -284,6 +340,8 @@ const hint = '见 [D-01](../../decisions.md#d-01)';
   );
 
 const commitFiles = [
+  'README.md',
+  'package.json',
   'packages/rx/src/index.ts',
   'packages/rx-collaboration/README.md',
   'requirements/README.md',

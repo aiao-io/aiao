@@ -1,6 +1,7 @@
 /** 核对改写好的整棵树：没有一处还指着本仓库，每个平台包都从 tgz 装。装之前就能查出来的都在这里，装完的在 `installed.mjs`。 */
 import { boundaryProblems, isScanned, referencesIn } from '../check-boundary.mjs';
 import { sourceCondition } from './detach.mjs';
+import { currentDocuments } from './documents.mjs';
 import { product, productPrefix } from './hoist.mjs';
 import { holds, linkProblems } from './links.mjs';
 import { runtimeProblems } from './runtime.mjs';
@@ -16,6 +17,14 @@ const prefixProblems = texts =>
       return `${file}：路径里还有原来的目录名 → ${written}`;
     })
   );
+
+/** 现行文档里的目录名：路径前缀，与 pnpm 的 `-C`。上面的扫描不看 Markdown，别的文档是当时的记录。 */
+function documentProblems(files) {
+  const texts = new Map(currentDocuments.map(file => [file, files.get(file)]));
+  const changed = `-C ${product}`;
+  const commands = [...texts].filter(([, text]) => text.includes(changed));
+  return [...prefixProblems(texts), ...commands.map(([file]) => `${file}：命令里还有 ${changed}，产品根已经是仓库根`)];
+}
 
 /** 单独写着的目录名：拼路径、当 cwd、传给 git。 */
 const bareProduct = new RegExp(`(['"\`])${product}\\1`);
@@ -95,7 +104,7 @@ export function switchProblems(files, { outside, entries, allowlist, atSwitch })
 /**
  * 核对改写好的整棵树。
  *
- * @param {import('./rules.mjs').Files} files `convert()` 的结果
+ * @param {import('./rules.mjs').Files} files `convertSteps()` 最后一步的结果
  * @param {object} context
  * @param {Map<string, string>} context.outside 留在平台仓库的 Nx 项目：名称 → 目录
  * @param {Map<string, { version: string, spec: string }>} context.packages
@@ -115,6 +124,7 @@ export function treeProblems(files, { outside, packages, source, entries, allowl
     ...conditionProblems(texts),
     ...overrideProblems(files.get('pnpm-workspace.yaml'), packages),
     ...dependencyProblems(files, packages),
+    ...documentProblems(files),
     ...linkProblems(files, source),
     ...runtimeProblems(files)
   ];
