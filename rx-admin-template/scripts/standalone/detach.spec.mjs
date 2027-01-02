@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { detach } from './detach.mjs';
 import { outside, packages, product } from './fixture.testing.mjs';
-import { hoist } from './hoist.mjs';
+import { addedText, hoist } from './hoist.mjs';
 
 const files = detach(hoist(product()), { outside, packages });
 const text = file => files.get(file);
@@ -38,13 +38,29 @@ describe('断开平台源码（T32）', () => {
 
   it('只在本仓库有用的检查、清单与改写脚本不带走，目标与依赖一起去掉', () => {
     assert.deepEqual(
-      [...files.keys()].filter(file => /boundary|standalone|build-prerequisites|collaboration-source/.test(file)),
+      [...files.keys()].filter(file => /standalone|build-prerequisites|collaboration-source/.test(file)),
       []
     );
     const { targets, namedInputs } = read('project.json');
-    assert.deepEqual(Object.keys(targets), ['deploy-test', 'secrets-check', 'test']);
-    assert.deepEqual(targets.test.dependsOn, ['deploy-test']);
-    assert.ok(!JSON.stringify(namedInputs).includes('boundary'));
+    assert.ok(!JSON.stringify(targets).includes('standalone'));
+    assert.ok(!JSON.stringify(namedInputs).includes('standalone'));
+  });
+
+  it('越界检查换成只查「离开仓库」的那一版：扫描的代码带走，两份清单不带；目标还接在 test 上，仍然不算产品代码', () => {
+    assert.deepEqual([...files.keys()].filter(file => file.includes('boundary')).sort(), [
+      'scripts/boundary/references.mjs',
+      'scripts/check-boundary.mjs',
+      'scripts/check-boundary.spec.mjs'
+    ]);
+    assert.equal(text('scripts/boundary/references.mjs'), product().get('scripts/boundary/references.mjs'));
+    for (const file of ['scripts/check-boundary.mjs', 'scripts/check-boundary.spec.mjs'])
+      assert.equal(text(file), addedText(file), file);
+    const { targets, namedInputs } = read('project.json');
+    assert.deepEqual(Object.keys(targets), ['boundary-check', 'boundary-test', 'deploy-test', 'secrets-check', 'test']);
+    assert.deepEqual(targets.test.dependsOn, ['boundary-check', 'boundary-test', 'deploy-test']);
+    assert.doesNotMatch(targets['boundary-check'].metadata.description, /scripts\/boundary\//);
+    for (const file of ['boundary/**/*', 'check-boundary*.mjs'])
+      assert.ok(namedInputs.production.includes(`!{projectRoot}/scripts/${file}`), file);
   });
 
   it('依赖里的 workspace:* 换成平台包的确切版本，模板自己的包除外', () => {

@@ -3,7 +3,7 @@
  * 条件和测试别名。在 `hoist.mjs` 之后做，路径已经相对新的仓库根。
  */
 import path from 'node:path';
-import { leftBehind } from './hoist.mjs';
+import { addedText, leftBehind } from './hoist.mjs';
 import { applyRules, editJson, replaceEach } from './rules.mjs';
 
 /** 打开它，同一个平台包会主入口取构建产物、子入口取源码，装出两份。 */
@@ -114,9 +114,22 @@ const detachDashboard = replaceEach([
   [collaborationReadme, 'node_modules/@aiao/rx-collaboration/README.md']
 ]);
 
+const boundaryDescription =
+  'ADMIN-US-005: no path in code, configuration or a Markdown link may leave this repository, whether or not the target happens to exist next to the checkout';
+
 /** @returns {import('./rules.mjs').Rule[]} */
 const rulesFor = ({ outside, packages }) => [
-  { reason: '只在本仓库有用的检查、清单与改写脚本', files: leftBehind, edit: () => undefined },
+  { reason: '只在本仓库有用的清单与改写脚本', files: leftBehind, edit: () => undefined },
+  {
+    reason: '越界检查只留「不许离开仓库」，没有清单可以对账',
+    files: ['scripts/check-boundary.mjs', 'scripts/check-boundary.spec.mjs'],
+    edit: (_, file) => addedText(file)
+  },
+  {
+    reason: '越界检查的说明',
+    files: ['project.json'],
+    edit: replaceEach([[/(?<="description": ")ADMIN-US-005: references from the template[^"]*/, boundaryDescription]])
+  },
   {
     reason: '协作包不在这里构建，没有「先构建它」可核对',
     files: ['deploy/scripts/build-prerequisites.spec.mjs'],

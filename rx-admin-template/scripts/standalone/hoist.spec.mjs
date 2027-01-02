@@ -58,12 +58,22 @@ describe('产品根提到仓库根（T31）', () => {
       assert.equal(climbLess(kept, file), kept);
   });
 
-  it('产品根的命令在仓库根运行，工作流与根文档不算产品代码', () => {
+  it('产品根的命令在仓库根运行，工作流、根文档与只管格式的配置不算产品代码', () => {
     const files = hoist(product());
     const { targets, namedInputs, $schema } = read(files, 'project.json');
     assert.equal($schema, './node_modules/nx/schemas/project-schema.json');
     assert.equal(targets['deploy-test'].options.cwd, '.');
-    for (const excluded of ['.github/**/*', '*.md', 'vendor/README.md', 'LICENSE', 'scripts/ci/**/*'])
+    for (const excluded of [
+      '.github/**/*',
+      '*.md',
+      'vendor/README.md',
+      'LICENSE',
+      'scripts/ci/**/*',
+      '.prettierrc',
+      '.prettierignore',
+      '.editorconfig',
+      '.gitattributes'
+    ])
       assert.ok(namedInputs.production.includes(`!{projectRoot}/${excluded}`), excluded);
     assert.equal(read(files, 'apps/angular/tsconfig.app.json').compilerOptions.rootDir, '../..');
     assert.equal(read(files, 'apps/angular/project.json').sourceRoot, 'apps/angular/src');
@@ -75,6 +85,7 @@ describe('产品根提到仓库根（T31）', () => {
       'README.md',
       'deploy/evidence/2026/run.json',
       'packages/shop-server/tests/fixtures/shop-releases/releases.json',
+      'scripts/boundary/references.mjs',
       'scripts/check-boundary.mjs',
       'scripts/standalone/check.mjs'
     ])

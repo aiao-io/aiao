@@ -1,0 +1,80 @@
+/**
+ * 越界检查（ADMIN-US-005）：代码、配置与 Markdown 链接里的路径都不能离开本仓库。旁边正好检出了别的仓库时，这样的引用在自己的机器上照样能用，
+ * 换一台机器就找不到。
+ *
+ * 代码里认得哪些写法见 `boundary/references.mjs`；装好的包里有哪些入口由类型检查与构建把关，不归这里管。
+ */
+import { execFileSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createReferenceScanner } from './boundary/references.mjs';
+import { linksIn } from './requirements-consistency.mjs';
+
+const { dirname, join, relative } = path.posix;
+/**
+ * 不按代码扫的：需求与部署证据是当时的记录；用例写着反例；补丁与 vendor/ 是别人的文件；pnpm 的配置与锁文件写着包从哪里装，指错了安装就会
+ * 失败。
+ */
+const unscanned =
+  /^(?:requirements|deploy\/evidence|patches|vendor)\/|^pnpm-(?:lock|workspace)\.yaml$|^scripts\/check-boundary\.spec\.mjs$/;
+const isDocument = file => file.endsWith('.md');
+const isCode = file => !isDocument(file) && !unscanned.test(file);
+const isAddress = link => /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(link);
+
+/** 扫描时把本仓库放在这个位置：离开它的路径以 `..` 开头，正好是相对仓库根的写法。用一个没有人会写的名字，免得和旁边真有的目录撞上。 */
+const here = '../本仓库';
+const leaves = target => /^\.\.(?:\/|$)/.test(target);
+
+/** 代码与配置里离开仓库的路径。扫描还会认出平台的包与目录，这里只留离开仓库的。 */
+function codeReferences(texts) {
+  const read = file => texts.get(relative(here, file));
+  const scan = createReferenceScanner({ product: here, entries: new Set(), outside: new Map(), read, hoisted: true });
+  return [...texts.keys()].filter(isCode).flatMap(file =>
+    scan(`${here}/${file}`)
+      .filter(({ target }) => leaves(target))
+      .map(({ line, target }) => ({ file, line, target }))
+  );
+}
+
+const lineAt = (text, index) => text.slice(0, index).split('\n').length;
+
+/** 一份文档里离开仓库的链接。目标存不存在都算。 */
+const linkReferences = ([file, text]) =>
+  linksIn(text)
+    .filter(({ target }) => !isAddress(target))
+    .map(({ target, index }) => ({ file, line: lineAt(text, index), target: join(dirname(file), target) }))
+    .filter(({ target }) => leaves(target));
+
+/**
+ * 离开本仓库的引用。
+ *
+ * @param {Map<string, string>} texts 相对仓库根的路径 → 内容
+ * @returns {{ file: string, line: number, target: string }[]} `target` 相对仓库根
+ */
+export const leavingReferences = texts => [
+  ...codeReferences(texts),
+  ...[...texts].filter(([file]) => isDocument(file)).flatMap(linkReferences)
+];
+
+/** git 跟踪、工作区里还在的文件。 */
+const trackedTexts = root =>
+  new Map(
+    execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+      .split('\0')
+      .filter(file => file && statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile())
+      .map(file => [file, readFileSync(path.join(root, file), 'utf8')])
+  );
+
+function main() {
+  const found = leavingReferences(trackedTexts(path.resolve(import.meta.dirname, '..')));
+  if (found.length === 0) {
+    console.log('✅ 没有离开本仓库的引用');
+    return;
+  }
+  console.error(found.map(({ file, line, target }) => `${file}:${line} 指向 ${target}`).join('\n'));
+  console.error(`❌ ${found.length} 处引用离开了本仓库：平台包按包名导入，别的仓库的文档写完整的 GitHub 地址`);
+  process.exitCode = 1;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

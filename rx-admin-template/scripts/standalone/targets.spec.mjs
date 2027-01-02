@@ -38,7 +38,7 @@ describe('副本里的每个 Nx 目标都有下落', () => {
       web: {
         ...projects.web,
         typecheck: {},
-        'boundary-check': { options: { command: 'node scripts/check-boundary.mjs' } }
+        'standalone-check': { options: { command: 'node scripts/standalone/check.mjs' } }
       }
     };
     assert.deepEqual(lostTargets(before, projects), ['web:typecheck 在副本里没有了，不会再跑']);

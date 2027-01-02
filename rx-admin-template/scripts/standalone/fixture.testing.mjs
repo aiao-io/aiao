@@ -108,9 +108,19 @@ export const product = () =>
       'project.json': json({
         $schema: '../node_modules/nx/schemas/project-schema.json',
         name: 'rx-admin-template',
-        namedInputs: { production: ['default', '!{projectRoot}/scripts/boundary/**/*'] },
+        namedInputs: {
+          production: [
+            'default',
+            '!{projectRoot}/scripts/boundary/**/*',
+            '!{projectRoot}/scripts/check-boundary*.mjs',
+            '!{projectRoot}/scripts/standalone/**/*'
+          ]
+        },
         targets: {
-          'boundary-check': { options: { cwd: 'rx-admin-template', command: 'node scripts/check-boundary.mjs' } },
+          'boundary-check': {
+            options: { cwd: 'rx-admin-template', command: 'node scripts/check-boundary.mjs' },
+            metadata: { description: 'ADMIN-US-005: references from the template, counted in scripts/boundary/a.json' }
+          },
           'boundary-test': { options: { command: 'node --test scripts/check-boundary.spec.mjs' } },
           'standalone-check': { options: { command: 'node scripts/standalone/check.mjs' } },
           'standalone-test': { options: { command: 'node --test scripts/standalone/*.spec.mjs' } },
@@ -293,6 +303,7 @@ export const shop = path.join(shopRoot);
       'requirements/decisions.md':
         '# 决策\n\n- [约定](../../requirements/README.md)、[检查](../scripts/check-boundary.mjs)、`[样例](../../x.md)`\n',
       'scripts/boundary/at-switch.json': '[]\n',
+      'scripts/boundary/references.mjs': "// 认得 '../../node_modules/a' 与 rx-admin-template/b\n",
       'scripts/check-boundary.mjs': "import '../../packages/rx-collaboration/scripts/package-manifest.mjs';\n",
       'scripts/check-boundary.spec.mjs': "const outside = '../../docker/a';\n",
       'scripts/check-secrets.spec.mjs': `for (const root of ['rx-admin-template/apps', 'rx-admin-template/packages']) check(root);
