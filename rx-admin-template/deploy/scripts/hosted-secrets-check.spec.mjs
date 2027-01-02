@@ -261,8 +261,8 @@ it('CLI 在公开配置、函数产物或真实的迁移命中时返回失败状
   const exposed = run({ ...config, supabaseKey: secret });
   assert.equal(exposed.status, 1);
   assert.equal(exposed.report.frontends.react.configIssue, 'supabaseKey');
-  // 拿最后一个迁移的开头当口令，就等于口令写进了这个迁移，不用改动真实的文件
-  const migration = await readFile((await installedSql()).at(-1).file, 'utf8');
+  // 拿一份要安装的 SQL 的开头当口令，就等于口令写进了它，不用改动真实的文件。取第一份：它在平台包里，不是产品跟踪的文件，命中只算在 SQL 上
+  const migration = await readFile((await installedSql())[0].file, 'utf8');
   const installed = run(config, { ADMIN_SERVICE_PASSWORD: migration.slice(0, 200) });
   assert.equal(installed.status, 1);
   assert.equal(installed.report.sqlFindings, 1);
