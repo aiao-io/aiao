@@ -1,0 +1,156 @@
+name: Standalone rehearsal
+
+# 管理台模板搬到自己仓库之前的整体预演（rx-admin-template/requirements/plans/standalone-repository-tasks.md 的 T27）里要 Docker 的部分：
+# 照建仓的几步写出仓库、克隆、装好，再在这份副本里跑部署验收、误授权演练与 React 一端的全部全栈用例。
+# PR 上必过的 standalone 任务（ci-template.yml）走同一条路准备副本，但只跑检查、集成用例与带 @edge 的几条；这里的要几小时机时，不进 PR。
+#
+# platform 打一次平台包，其余任务各用一台 runner，各自下载它、准备自己的副本。副本里没有构建缓存，应用都从头建，所以比 PR 上的同一片慢几分钟。
+#
+# 触发：
+# - 推送 rehearse/** 分支，全部都跑。合入 main 之前与在 fork 里都能用。
+# - gh workflow run standalone-rehearsal.yml --ref <分支> [-f part=deploy|guard|react]，只跑一类：deploy 是部署验收，guard 是误授权演练，
+#   react 是全栈用例的全部分片。只红了一处时修好它再跑那一类，不用全部重来。手动触发要求默认分支上已经有本文件。
+# 同一分支上以同一个 part 再触发（推送算 all），会取消前一次没跑完的。
+#
+# 另加一类时：part 多一个取值，新任务照 react 写 needs 与 if，它的取值也写进这个 if。开发环境的那一类（dev）还没有写。
+on:
+  push:
+    branches: ['rehearse/**']
+  workflow_dispatch:
+    inputs:
+      part:
+        description: 跑哪一类：deploy 是部署验收，guard 是误授权演练，react 是 React 一端的全栈用例
+        required: false
+        type: choice
+        default: all
+        options: [all, deploy, guard, react]
+
+permissions:
+  contents: read
+
+# 组名不能用 github.workflow 开头：被调用的部署验收里它也是本工作流的名字，两边算出同一个组会互相取消。
+concurrency:
+  group: rehearsal-${{ github.ref }}-${{ inputs.part || 'all' }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  NX_DAEMON: false
+  NX_NO_CLOUD: true
+  NODE_OPTIONS: --max-old-space-size=6144
+  # 放在仓库外面：上级目录里有 .git 或 node_modules 时，检查脚本不肯写
+  COPY: /tmp/standalone/copy
+
+jobs:
+  platform:
+    name: platform packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      react_matrix: ${{ steps.plan.outputs.react_matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+
+      # 分片由 PR 用的同一份脚本排，这里只留 React 一端：中英文各片，与跑全流程、接着跑它们独占用例的那一个
+      - name: Plan React shards
+        id: plan
+        run: |
+          set -euo pipefail
+          matrix=$(node scripts/ci/plan-e2e-jobs.mjs --local=rx-admin-template-fullstack-e2e --remote= --desktop=false |
+            jq -ce '.include |= map(select(.playwrightProject | contains("react")))')
+          echo "react_matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+      # 打协作包时拿发布标签里的平台源码比对；--no-filter 的原因见 ci-template.yml 里 extras 的同名步骤
+      - name: Fetch release tags
+        run: git fetch --no-tags --no-filter --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+      - name: Pack platform packages
+        run: pnpm pack:platform --out="$RUNNER_TEMP/platform"
+      # 只重跑失败的任务时还要下载它，留得比一轮久
+      - name: Upload platform packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: standalone-platform
+          path: ${{ runner.temp }}/platform
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # 两个任务与它们的步骤、时限、失败时上传的内容都在被调用的工作流里
+  deploy:
+    name: deploy
+    needs: platform
+    if: ${{ contains(fromJSON('["all", "deploy", "guard"]'), inputs.part || 'all') }}
+    uses: ./.github/workflows/admin-deploy-acceptance.yml
+    with:
+      job: ${{ inputs.part || 'all' }}
+      # 与上面的 COPY 相同：这里读不到 env
+      directory: /tmp/standalone/copy
+
+  # 步骤照 ci-template.yml 的 e2e 任务里管理台分片的那几步，命令、参数与时限都相同
+  react:
+    name: e2e (${{ matrix.label }})
+    needs: platform
+    if: ${{ contains(fromJSON('["all", "react"]'), inputs.part || 'all') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.platform.outputs.react_matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      # 副本里装的 Playwright 与这里同一个版本（准备副本时按锁文件核对），用的就是这份浏览器
+      - uses: ./.github/actions/playwright-chromium
+      - uses: ./.github/actions/standalone-copy
+        with:
+          directory: ${{ env.COPY }}
+
+      - name: Run admin fullstack E2E shard
+        working-directory: ${{ env.COPY }}
+        env:
+          PROJECT: ${{ matrix.projects }}
+          PLAYWRIGHT_PROJECT: ${{ matrix.playwrightProject }}
+          SHARD: ${{ matrix.shard }}
+          ADMIN_E2E_REPORT: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
+          ADMIN_E2E_WORKERS: ${{ matrix.workers }}
+          TESTS: ${{ matrix.tests }}
+        run: |
+          mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
+          IFS=, read -r -a projects <<< "$PLAYWRIGHT_PROJECT"
+          args=(--shard="$SHARD" "${projects[@]/#/--project=}")
+          # 改整个栈共用状态的用例带 @exclusive，只在一个 worker 的任务里跑（见 plan-e2e-jobs.mjs）。
+          case "$TESTS" in
+            parallel) args+=(--grep-invert=@exclusive) ;;
+            exclusive) args+=(--grep=@exclusive) ;;
+          esac
+          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- "${args[@]}"
+
+      # 用例数与同一提交的 PR 上同名的报告对得上，才算一条没少
+      - name: Upload admin fullstack E2E result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: parity-${{ matrix.key }}
+          path: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Upload results on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-${{ matrix.key }}
+          path: ${{ env.COPY }}/apps/fullstack-e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
